@@ -569,7 +569,9 @@
 
     combo = Math.min(8, combo + 1);
     comboTimer = 3.2;
-    const pts = (g.solar ? 120 : 50) * combo;
+    const balanced = Math.abs(chuteFill.left - chuteFill.right) <= 22 && (chuteFill.left > 0 || chuteFill.right > 0);
+    const balMult = balanced ? 1.5 : 1;
+    const pts = Math.round((g.solar ? 120 : 50) * combo * balMult);
     score += pts;
     equinox = Math.min(100, equinox + (g.solar ? 14 : 7));
 
@@ -1476,6 +1478,45 @@
 
     drawOutputChute(W * 0.22, "WEST MILL", chuteFill.left, "#f6d57a");
     drawOutputChute(W * 0.78, "EAST PORT", chuteFill.right, "#9ee7ff");
+
+    // Supply Balance Gauge centered between the two competing chutes
+    const balanceDiff = chuteFill.right - chuteFill.left; // -100..+100
+    const absDiff = Math.abs(balanceDiff);
+    const isBalanced = absDiff <= 22;
+    const isWarn = absDiff >= 55;
+    const bx = W * 0.5;
+    const by = deckY + 31;
+    const bw = Math.min(200, W * 0.28);
+
+    ctx.save();
+    ctx.font = "700 9px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = isBalanced ? "#8ef0b2" : isWarn ? "#e05a47" : "#f6d57a";
+    const statusText = isBalanced
+      ? "SUPPLY BALANCED · 1.5×"
+      : isWarn
+        ? (balanceDiff > 0 ? "FEED WEST MILL!" : "FEED EAST PORT!")
+        : "BALANCE CHUTES";
+    ctx.fillText(statusText, bx, by - 7);
+
+    // Track
+    ctx.fillStyle = "rgba(0,0,0,0.55)";
+    ctx.fillRect(bx - bw / 2, by, bw, 6);
+    ctx.strokeStyle = "rgba(217, 164, 65, 0.45)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(bx - bw / 2, by, bw, 6);
+
+    // Center sweet-spot zone
+    ctx.fillStyle = "rgba(142, 240, 178, 0.28)";
+    ctx.fillRect(bx - bw * 0.11, by + 1, bw * 0.22, 4);
+
+    // Sliding needle indicator
+    const nx = bx + (balanceDiff / 100) * (bw / 2 - 4);
+    ctx.fillStyle = isBalanced ? "#8ef0b2" : isWarn ? "#e05a47" : "#f6d57a";
+    ctx.beginPath();
+    ctx.arc(nx, by + 3, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
 
   function drawAstrolabeMachine(season) {
