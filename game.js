@@ -134,6 +134,9 @@
   let floaters = [];
   let shockwaves = [];
   let motes = [];
+  let stars = [];
+  let shootingStars = [];
+  let shootingStarTimer = 4;
 
   let ringAngles = [0, 0.8, 1.7];
   let grainSpawnTimer = 0;
@@ -283,6 +286,24 @@
       a: 0.15 + Math.random() * 0.35
     });
   }
+
+  // Initialize starry sky
+  function initStars() {
+    stars = [];
+    const count = Math.min(180, Math.floor((W * H) / 6500));
+    for (let i = 0; i < count; i++) {
+      stars.push({
+        x: Math.random() * W,
+        y: Math.random() * (H * 0.78),
+        r: 0.5 + Math.random() * 1.6,
+        a: 0.25 + Math.random() * 0.65,
+        phase: Math.random() * Math.PI * 2,
+        speed: 1 + Math.random() * 2.2
+      });
+    }
+  }
+  initStars();
+  window.addEventListener("resize", initStars);
 
   // ---------- HUD Helpers ----------
   function renderSiloPips() {
@@ -587,6 +608,30 @@
       if (m.x > W + 10) m.x = -10;
     }
 
+    // Star twinkle & occasional shooting stars
+    for (const s of stars) {
+      s.phase += s.speed * dt;
+    }
+    shootingStarTimer -= dt;
+    if (shootingStarTimer <= 0) {
+      shootingStarTimer = 5 + Math.random() * 8;
+      shootingStars.push({
+        x: Math.random() * W * 0.7,
+        y: Math.random() * H * 0.3,
+        vx: 360 + Math.random() * 180,
+        vy: 140 + Math.random() * 90,
+        life: 0.65,
+        maxLife: 0.65
+      });
+    }
+    for (let i = shootingStars.length - 1; i >= 0; i--) {
+      const ss = shootingStars[i];
+      ss.x += ss.vx * dt;
+      ss.y += ss.vy * dt;
+      ss.life -= dt;
+      if (ss.life <= 0) shootingStars.splice(i, 1);
+    }
+
     if (state !== "playing") return;
 
     elapsed += dt;
@@ -733,13 +778,8 @@
       ctx.translate((Math.random() - 0.5) * s, (Math.random() - 0.5) * s);
     }
 
-    // Deep sunlit granary backdrop
-    const bgGrad = ctx.createRadialGradient(cx, cy, boardRadius * 0.08, cx, cy, Math.max(W, H) * 0.72);
-    bgGrad.addColorStop(0, "#33220f");
-    bgGrad.addColorStop(0.55, season.bg);
-    bgGrad.addColorStop(1, "#0b0805");
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(-20, -20, W + 40, H + 40);
+    // Starry sky & grain elevator landscape
+    drawGrainElevatorEnvironment(season);
 
     // Ambient warm dust motes
     for (const m of motes) {
@@ -994,6 +1034,217 @@
     }
 
     ctx.restore();
+  }
+
+  function drawGrainElevatorEnvironment(season) {
+    // 1. Starry twilight sky gradient
+    const sky = ctx.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, "#090c18");
+    sky.addColorStop(0.45, "#151624");
+    sky.addColorStop(0.75, "#261b12");
+    sky.addColorStop(1, "#160f09");
+    ctx.fillStyle = sky;
+    ctx.fillRect(-20, -20, W + 40, H + 40);
+
+    // Subtle warm horizon glow behind silos
+    const horizonY = H * 0.84;
+    const hGlow = ctx.createRadialGradient(cx, horizonY, 20, cx, horizonY, Math.max(W, H) * 0.55);
+    hGlow.addColorStop(0, "rgba(217, 152, 62, 0.22)");
+    hGlow.addColorStop(0.6, "rgba(120, 74, 30, 0.08)");
+    hGlow.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = hGlow;
+    ctx.fillRect(0, 0, W, H);
+
+    // 2. Twinkling stars
+    for (const s of stars) {
+      const tw = 0.55 + 0.45 * Math.sin(s.phase);
+      ctx.fillStyle = `rgba(255, 244, 214, ${s.a * tw})`;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Shooting stars
+    for (const ss of shootingStars) {
+      const t = ss.life / ss.maxLife;
+      const g = ctx.createLinearGradient(ss.x, ss.y, ss.x - ss.vx * 0.14, ss.y - ss.vy * 0.14);
+      g.addColorStop(0, `rgba(255, 244, 200, ${t * 0.9})`);
+      g.addColorStop(1, "rgba(255, 244, 200, 0)");
+      ctx.strokeStyle = g;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(ss.x, ss.y);
+      ctx.lineTo(ss.x - ss.vx * 0.14, ss.y - ss.vy * 0.14);
+      ctx.stroke();
+    }
+
+    // 3. Crescent moon (upper right)
+    const moonX = W * 0.82;
+    const moonY = H * 0.18;
+    const moonR = Math.max(18, Math.min(W, H) * 0.032);
+    const mGlow = ctx.createRadialGradient(moonX, moonY, moonR * 0.5, moonX, moonY, moonR * 4);
+    mGlow.addColorStop(0, "rgba(255, 238, 190, 0.25)");
+    mGlow.addColorStop(1, "rgba(255, 238, 190, 0)");
+    ctx.fillStyle = mGlow;
+    ctx.beginPath();
+    ctx.arc(moonX, moonY, moonR * 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.save();
+    ctx.fillStyle = "#f9ecc6";
+    ctx.beginPath();
+    ctx.arc(moonX, moonY, moonR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#0e111f";
+    ctx.beginPath();
+    ctx.arc(moonX - moonR * 0.36, moonY - moonR * 0.18, moonR * 0.92, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 4. Rolling wheat hills silhouette
+    const deckY = H * 0.87;
+    ctx.fillStyle = "#17110b";
+    ctx.beginPath();
+    ctx.moveTo(0, deckY);
+    for (let x = 0; x <= W; x += 60) {
+      const y = deckY - 18 - Math.sin(x * 0.0045) * 14 - Math.cos(x * 0.011) * 6;
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(W, H);
+    ctx.lineTo(0, H);
+    ctx.closePath();
+    ctx.fill();
+
+    // 5. Flanking Grain Silos & Central Elevator Headhouse
+    const drawSilo = (sx, w, h) => {
+      const top = deckY - h;
+      const bodyGrad = ctx.createLinearGradient(sx, 0, sx + w, 0);
+      bodyGrad.addColorStop(0, "#19130d");
+      bodyGrad.addColorStop(0.28, "#2b2016");
+      bodyGrad.addColorStop(0.75, "#1b140e");
+      bodyGrad.addColorStop(1, "#0f0b07");
+      ctx.fillStyle = bodyGrad;
+      ctx.fillRect(sx, top, w, h);
+
+      // Subtle rim highlights
+      ctx.strokeStyle = "rgba(217, 164, 65, 0.18)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(sx, top, w, h);
+
+      // Conical dome roof
+      const roofH = Math.max(18, w * 0.36);
+      ctx.fillStyle = "#221911";
+      ctx.beginPath();
+      ctx.moveTo(sx - 3, top);
+      ctx.lineTo(sx + w / 2, top - roofH);
+      ctx.lineTo(sx + w + 3, top);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Horizontal steel bands
+      ctx.strokeStyle = "rgba(217, 164, 65, 0.09)";
+      for (let by = top + 28; by < deckY - 10; by += 34) {
+        ctx.beginPath();
+        ctx.moveTo(sx, by);
+        ctx.lineTo(sx + w, by);
+        ctx.stroke();
+      }
+    };
+
+    const sW = Math.max(36, Math.min(72, W * 0.055));
+    // Left silo cluster
+    drawSilo(W * 0.07, sW, H * 0.34);
+    drawSilo(W * 0.07 + sW - 2, sW * 1.05, H * 0.42);
+    drawSilo(W * 0.07 + sW * 2 - 4, sW * 0.9, H * 0.3);
+
+    // Right silo cluster
+    drawSilo(W * 0.93 - sW * 2.9, sW * 0.9, H * 0.32);
+    drawSilo(W * 0.93 - sW * 2.0 + 2, sW * 1.05, H * 0.44);
+    drawSilo(W * 0.93 - sW + 2, sW, H * 0.35);
+
+    // Overhead grain conveyor bridges connecting silo clusters
+    const bridgeY = deckY - H * 0.31;
+    ctx.strokeStyle = "rgba(217, 164, 65, 0.16)";
+    ctx.fillStyle = "#17110b";
+    ctx.lineWidth = 1.2;
+    ctx.fillRect(W * 0.07 + sW * 0.5, bridgeY, W * 0.24, 14);
+    ctx.strokeRect(W * 0.07 + sW * 0.5, bridgeY, W * 0.24, 14);
+    ctx.fillRect(W * 0.69 - sW * 0.5, bridgeY + 12, W * 0.24, 14);
+    ctx.strokeRect(W * 0.69 - sW * 0.5, bridgeY + 12, W * 0.24, 14);
+
+    // Warm elevator tower windows & aviation beacons
+    const winPairs = [
+      [W * 0.07 + sW * 1.45, deckY - H * 0.37],
+      [W * 0.07 + sW * 1.45, deckY - H * 0.28],
+      [W * 0.93 - sW * 1.48, deckY - H * 0.39],
+      [W * 0.93 - sW * 1.48, deckY - H * 0.3]
+    ];
+    for (const [wx, wy] of winPairs) {
+      ctx.fillStyle = "rgba(246, 198, 96, 0.72)";
+      ctx.fillRect(wx - 4, wy - 6, 8, 12);
+      const wg = ctx.createRadialGradient(wx, wy, 2, wx, wy, 20);
+      wg.addColorStop(0, "rgba(246, 198, 96, 0.25)");
+      wg.addColorStop(1, "rgba(246, 198, 96, 0)");
+      ctx.fillStyle = wg;
+      ctx.beginPath();
+      ctx.arc(wx, wy, 20, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 6. Foreground wooden & iron platform deck
+    const deckGrad = ctx.createLinearGradient(0, deckY, 0, H);
+    deckGrad.addColorStop(0, "#24190f");
+    deckGrad.addColorStop(0.25, "#19110a");
+    deckGrad.addColorStop(1, "#0d0905");
+    ctx.fillStyle = deckGrad;
+    ctx.fillRect(0, deckY, W, H - deckY);
+
+    // Platform railing & posts
+    ctx.strokeStyle = "rgba(217, 164, 65, 0.28)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, deckY);
+    ctx.lineTo(W, deckY);
+    ctx.stroke();
+
+    ctx.strokeStyle = "rgba(217, 164, 65, 0.16)";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(0, deckY - 14);
+    ctx.lineTo(W, deckY - 14);
+    ctx.stroke();
+    for (let x = 30; x < W; x += 68) {
+      ctx.beginPath();
+      ctx.moveTo(x, deckY - 16);
+      ctx.lineTo(x, deckY);
+      ctx.stroke();
+    }
+
+    // Lantern posts on the platform
+    const lanterns = [W * 0.22, W * 0.78];
+    for (const lx of lanterns) {
+      ctx.strokeStyle = "rgba(217, 164, 65, 0.4)";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(lx, deckY);
+      ctx.lineTo(lx, deckY - 46);
+      ctx.stroke();
+
+      const lg = ctx.createRadialGradient(lx, deckY - 48, 2, lx, deckY - 48, 52);
+      lg.addColorStop(0, "rgba(255, 224, 138, 0.48)");
+      lg.addColorStop(0.5, "rgba(217, 152, 62, 0.14)");
+      lg.addColorStop(1, "rgba(217, 152, 62, 0)");
+      ctx.fillStyle = lg;
+      ctx.beginPath();
+      ctx.arc(lx, deckY - 48, 52, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#fff1bd";
+      ctx.beginPath();
+      ctx.arc(lx, deckY - 48, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   function drawZodiacDial(r, rot, color) {
