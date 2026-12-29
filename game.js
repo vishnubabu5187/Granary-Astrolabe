@@ -24,6 +24,8 @@
   const finalScore = document.getElementById("finalScore");
   const finalBest = document.getElementById("finalBest");
   const finalCycle = document.getElementById("finalCycle");
+  const endHeading = document.getElementById("endHeading");
+  const endCrest = document.getElementById("endCrest");
 
   const playBtn = document.getElementById("playBtn");
   const resumeBtn = document.getElementById("resumeBtn");
@@ -215,6 +217,7 @@
     if (k === " ") firePulse();
     if (k === "shift" || k === "e") { if (!e.repeat) triggerEquinox(); }
     if (k === "f") { if (!e.repeat) clearAugerClog(); }
+    if (k === "r") { if (!e.repeat) startGame(); }
   });
 
   window.addEventListener("keyup", (e) => {
@@ -447,13 +450,17 @@
     AudioFX.startMusic();
   }
 
-  function endGame() {
+  function endGame(won = false) {
     state = "gameover";
     AudioFX.stopMusic();
+    if (won) AudioFX.equinox();
     if (score > bestScore) {
       bestScore = score;
       localStorage.setItem(STORAGE_KEY, String(bestScore));
     }
+    endHeading.textContent = won ? "GRAND SOLSTICE WON!" : "HARVEST LOST";
+    endHeading.style.color = won ? "#8ef0b2" : "#f6d57a";
+    endCrest.textContent = won ? "✦ ◯ ✦" : "✧ ◯ ✧";
     titleBest.textContent = bestScore.toLocaleString();
     finalScore.textContent = score.toLocaleString();
     finalBest.textContent = bestScore.toLocaleString();
@@ -782,6 +789,10 @@
     const newCycle = 1 + Math.floor(elapsed / 26);
     if (newCycle > cycle) {
       cycle = newCycle;
+      if (cycle >= 4) {
+        endGame(true);
+        return;
+      }
       shockwaves.push({ r: boardRadius * 0.16, maxR: boardRadius * 1.15, life: 0.55, maxLife: 0.55, color: "#f6d57a" });
       const banner = cycle === 2 ? "LVL 2 · SPLIT LANE" : `CYCLE ${toRoman(cycle)}`;
       addFloater(cx, cy - boardRadius * 0.22, banner, "#fff4c2");
