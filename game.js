@@ -818,24 +818,13 @@
     ctx.arc(cx, cy, boardRadius * 1.15, 0, Math.PI * 2);
     ctx.fill();
 
-    // Radial astrolabe meridian spokes
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.strokeStyle = "rgba(217, 164, 65, 0.1)";
-    ctx.lineWidth = 1;
-    for (let i = 0; i < 12; i++) {
-      const a = (i * Math.PI) / 6;
-      ctx.beginPath();
-      ctx.moveTo(Math.cos(a) * boardRadius * 0.18, Math.sin(a) * boardRadius * 0.18);
-      ctx.lineTo(Math.cos(a) * boardRadius * 0.96, Math.sin(a) * boardRadius * 0.96);
-      ctx.stroke();
-    }
-    ctx.restore();
+    // Intricate brass astrolabe machine with rotating altitude rings (almucantars)
+    drawAstrolabeMachine(season);
 
     // Outer engraved zodiac dial
     drawZodiacDial(boardRadius * 0.94, ringAngles[2] * 0.45, season.ring);
 
-    // Three concentric astrolabe rings
+    // Three concentric playable astrolabe rings
     RING_FRACS.forEach((frac, i) => {
       const r = frac * boardRadius;
       const isPlayerRing = state === "playing" && player.ring === i;
@@ -1303,6 +1292,99 @@
       ctx.arc(lx, deckY - 48, 3.6, 0, Math.PI * 2);
       ctx.fill();
     }
+  }
+
+  function drawAstrolabeMachine(season) {
+    ctx.save();
+    ctx.translate(cx, cy);
+
+    // 1. Subtle radial meridian spokes
+    ctx.strokeStyle = "rgba(217, 164, 65, 0.1)";
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 12; i++) {
+      const a = (i * Math.PI) / 6;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * boardRadius * 0.18, Math.sin(a) * boardRadius * 0.18);
+      ctx.lineTo(Math.cos(a) * boardRadius * 0.96, Math.sin(a) * boardRadius * 0.96);
+      ctx.stroke();
+    }
+
+    // 2. Outer mater brass frame with rivets & gear teeth
+    const outerR = boardRadius * 0.985;
+    ctx.strokeStyle = "rgba(217, 164, 65, 0.34)";
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(0, 0, outerR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = "rgba(246, 213, 122, 0.55)";
+    for (let i = 0; i < 16; i++) {
+      const a = (i * Math.PI * 2) / 16 + ringAngles[2] * 0.15;
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * outerR, Math.sin(a) * outerR, 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 3. Rotating altitude rings (eccentric almucantar ellipses)
+    const altitudes = [
+      { rx: 0.86, ry: 0.42, rot: ringAngles[0] * 0.65, alpha: 0.22, width: 1.5, dash: [] },
+      { rx: 0.72, ry: 0.56, rot: -ringAngles[1] * 0.85, alpha: 0.24, width: 1.6, dash: [6, 4] },
+      { rx: 0.64, ry: 0.28, rot: ringAngles[2] * 1.4 + 0.9, alpha: 0.2, width: 1.3, dash: [] },
+      { rx: 0.48, ry: 0.82, rot: -ringAngles[0] * 0.5 + 0.5, alpha: 0.18, width: 1.2, dash: [3, 5] }
+    ];
+    for (const alt of altitudes) {
+      ctx.save();
+      ctx.rotate(alt.rot);
+      ctx.strokeStyle = season.ring;
+      ctx.globalAlpha = alt.alpha;
+      ctx.lineWidth = alt.width;
+      ctx.setLineDash(alt.dash);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, boardRadius * alt.rx, boardRadius * alt.ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 4. Rotating brass alidade (sighting bar)
+    ctx.save();
+    ctx.rotate(ringAngles[1] * 0.55);
+    ctx.strokeStyle = "rgba(246, 213, 122, 0.22)";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-boardRadius * 0.88, 0);
+    ctx.lineTo(boardRadius * 0.88, 0);
+    ctx.stroke();
+    ctx.fillStyle = "rgba(246, 213, 122, 0.35)";
+    ctx.beginPath();
+    ctx.moveTo(boardRadius * 0.92, 0);
+    ctx.lineTo(boardRadius * 0.83, -5);
+    ctx.lineTo(boardRadius * 0.83, 5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-boardRadius * 0.92, 0);
+    ctx.lineTo(-boardRadius * 0.83, -5);
+    ctx.lineTo(-boardRadius * 0.83, 5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // 5. Inner brass gear ring around the core
+    ctx.save();
+    ctx.rotate(-ringAngles[0] * 1.1);
+    const gearR = boardRadius * 0.195;
+    const teeth = 18;
+    ctx.fillStyle = "rgba(217, 164, 65, 0.32)";
+    for (let i = 0; i < teeth; i++) {
+      const a = (i * Math.PI * 2) / teeth;
+      ctx.save();
+      ctx.rotate(a);
+      ctx.fillRect(gearR - 2, -2.5, 6, 5);
+      ctx.restore();
+    }
+    ctx.restore();
+
+    ctx.restore();
   }
 
   function drawZodiacDial(r, rot, color) {
