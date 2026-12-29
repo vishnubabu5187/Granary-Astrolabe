@@ -490,12 +490,13 @@
     const angle = Math.random() * Math.PI * 2;
     const ring = Math.floor(Math.random() * 3);
     const name = STAR_NAMES[Math.floor(Math.random() * STAR_NAMES.length)];
+    const life = cycle >= 2 ? Math.max(8, 13 - cycle * 1.2) : 16;
     bearingStar = {
       angle,
       ring,
       name,
-      life: 16,
-      maxLife: 16,
+      life,
+      maxLife: life,
       hold: 0
     };
   }
@@ -574,9 +575,9 @@
     grains.push({
       ring: rIdx,
       angle,
-      angVel: (rIdx === 1 ? -1 : 1) * (0.18 + Math.random() * 0.16),
-      life: 11,
-      maxLife: 11,
+      angVel: (rIdx === 1 ? -1 : 1) * ((cycle >= 2 ? 0.3 : 0.18) + Math.random() * (cycle >= 2 ? 0.24 : 0.16)),
+      life: cycle >= 2 ? Math.max(6.5, 9.5 - (cycle - 2) * 0.7) : 11,
+      maxLife: cycle >= 2 ? Math.max(6.5, 9.5 - (cycle - 2) * 0.7) : 11,
       solar: isSolar,
       pulse: Math.random() * Math.PI * 2
     });
@@ -584,14 +585,14 @@
 
   function spawnEnemy() {
     const angle = Math.random() * Math.PI * 2;
-    const isCrow = cycle >= 2 && Math.random() < 0.38;
-    const speedBase = 40 + cycle * 9;
+    const isCrow = cycle >= 2 && Math.random() < 0.48;
+    const speedBase = cycle >= 2 ? 56 + cycle * 13 : 40 + cycle * 9;
     enemies.push({
       type: isCrow ? "crow" : "scarab",
       angle,
       r: boardRadius * 1.12,
-      speed: isCrow ? speedBase * 1.32 : speedBase,
-      swirl: isCrow ? (Math.random() < 0.5 ? 1 : -1) * (0.55 + Math.random() * 0.35) : 0,
+      speed: isCrow ? speedBase * 1.42 : speedBase,
+      swirl: isCrow ? (Math.random() < 0.5 ? 1 : -1) * (0.7 + Math.random() * 0.45) : 0,
       hp: 1,
       wobble: Math.random() * Math.PI * 2
     });
@@ -821,7 +822,9 @@
       spawnEnemy();
       enemySpawnTimer = (!tutorialDone && cycle === 1)
         ? 4.6
-        : Math.max(0.75, 2.2 - cycle * 0.18);
+        : cycle >= 2
+          ? Math.max(0.55, 1.65 - (cycle - 2) * 0.2)
+          : Math.max(0.75, 2.2 - cycle * 0.18);
     }
 
     // Update grains & player pickup collision
@@ -902,12 +905,12 @@
       if (bearingTimer <= 0) spawnBearingStar();
     } else {
       bearingStar.life -= dt;
-      const aligned = player.ring === bearingStar.ring && Math.abs(angleDiff(player.angle, bearingStar.angle)) < 0.14;
+      const aligned = player.ring === bearingStar.ring && Math.abs(angleDiff(player.angle, bearingStar.angle)) < (cycle >= 2 ? 0.12 : 0.14);
       if (aligned) {
         bearingStar.hold += dt;
-        if (bearingStar.hold >= 0.9) completeBearingStar();
+        if (bearingStar.hold >= (cycle >= 2 ? 0.72 : 0.9)) completeBearingStar();
       } else {
-        bearingStar.hold = Math.max(0, bearingStar.hold - dt * 1.4);
+        bearingStar.hold = Math.max(0, bearingStar.hold - dt * (cycle >= 2 ? 2.0 : 1.4));
       }
       if (bearingStar && bearingStar.life <= 0) {
         bearingStar = null;
@@ -927,7 +930,7 @@
 
     // Level 2+ competing output chutes slowly drain under active demand
     if (cycle >= 2) {
-      const drain = 1.6 + (cycle - 2) * 0.5;
+      const drain = 2.6 + (cycle - 2) * 0.75;
       chuteFill.left = Math.max(0, chuteFill.left - drain * dt);
       chuteFill.right = Math.max(0, chuteFill.right - drain * dt);
     }
