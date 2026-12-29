@@ -827,7 +827,7 @@
           : Math.max(0.75, 2.2 - cycle * 0.18);
     }
 
-    // Update grains & player pickup collision
+    // Update grains & player pickup collision (with subtle near-field attraction)
     for (let i = grains.length - 1; i >= 0; i--) {
       const g = grains[i];
       g.angle += g.angVel * dt;
@@ -836,14 +836,20 @@
       const gr = RING_FRACS[g.ring] * boardRadius;
       const gx = cx + Math.cos(g.angle) * gr;
       const gy = cy + Math.sin(g.angle) * gr;
-      if (Math.hypot(gx - px, gy - py) < 28) {
+      const dist = Math.hypot(gx - px, gy - py);
+      g.nearPlayer = dist < 58;
+      if (dist < 58 && dist >= 28 && g.ring === player.ring) {
+        g.angle += angleDiff(player.angle, g.angle) * Math.min(1, dt * 6);
+      }
+      if (dist < 30) {
+        player.pulseFlash = Math.max(player.pulseFlash, 0.55);
         harvestGrain(i);
         continue;
       }
       if (g.life <= 0) grains.splice(i, 1);
     }
 
-    // Update enemies
+    // Update enemies & player intercept collision
     const coreRadius = boardRadius * 0.16;
     for (let i = enemies.length - 1; i >= 0; i--) {
       const en = enemies[i];
@@ -852,9 +858,13 @@
       en.wobble += dt * 6;
       const ex = cx + Math.cos(en.angle) * en.r;
       const ey = cy + Math.sin(en.angle) * en.r;
+      const dist = Math.hypot(ex - px, ey - py);
+      en.nearPlayer = dist < 56;
 
       // Player body can intercept enemies directly
-      if (Math.hypot(ex - px, ey - py) < 27) {
+      if (dist < 29) {
+        player.pulseFlash = 1;
+        shockwaves.push({ r: 8, maxR: 38, life: 0.2, maxLife: 0.2, color: "#f6d57a" });
         shatterEnemy(i, false);
         continue;
       }
@@ -1720,28 +1730,76 @@
       ctx.stroke();
     }
 
-    // 2. Outer mater brass frame with rivets & gear teeth
+    // 2. Outer mater brass frame with 3D recessed shadow bevel, specular rim & rivets
     const outerR = boardRadius * 0.985;
-    ctx.strokeStyle = "rgba(217, 164, 65, 0.34)";
-    ctx.lineWidth = 6;
+    const bevel = ctx.createRadialGradient(-boardRadius * 0.18, -boardRadius * 0.22, outerR * 0.72, 0, 0, outerR * 1.04);
+    bevel.addColorStop(0, "rgba(0,0,0,0)");
+    bevel.addColorStop(0.82, "rgba(10, 6, 3, 0.34)");
+    bevel.addColorStop(1, "rgba(246, 213, 122, 0.18)");
+    ctx.fillStyle = bevel;
+    ctx.beginPath();
+    ctx.arc(0, 0, outerR, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = "rgba(217, 164, 65, 0.42)";
+    ctx.lineWidth = 7;
     ctx.beginPath();
     ctx.arc(0, 0, outerR, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.fillStyle = "rgba(246, 213, 122, 0.55)";
+    // Specular brass highlight arc along top-left rim
+    ctx.strokeStyle = "rgba(255, 245, 200, 0.34)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, outerR - 1.5, Math.PI * 1.08, Math.PI * 1.72);
+    ctx.stroke();
+
+    ctx.fillStyle = "rgba(246, 213, 122, 0.62)";
     for (let i = 0; i < 16; i++) {
       const a = (i * Math.PI * 2) / 16 + ringAngles[2] * 0.15;
       ctx.beginPath();
-      ctx.arc(Math.cos(a) * outerR, Math.sin(a) * outerR, 2, 0, Math.PI * 2);
+      ctx.arc(Math.cos(a) * outerR, Math.sin(a) * outerR, 2.2, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // 3. Rotating altitude rings (eccentric almucantar ellipses)
+    // Counter-rotating planetary gears on the outer shoulders
+    const drawMiniGear = (gx, gy, r, teeth, rot, alpha) => {
+      ctx.save();
+      ctx.translate(gx, gy);
+      ctx.rotate(rot);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = "#c99234";
+      ctx.strokeStyle = "#f6d57a";
+      ctx.lineWidth = 1;
+      for (let i = 0; i < teeth; i++) {
+        const ta = (i * Math.PI * 2) / teeth;
+        ctx.save();
+        ctx.rotate(ta);
+        ctx.fillRect(r - 1.5, -2.2, 5.5, 4.4);
+        ctx.restore();
+      }
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fillStyle = "#2b1d0f";
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.35, 0, Math.PI * 2);
+      ctx.fillStyle = "#f6d57a";
+      ctx.fill();
+      ctx.restore();
+    };
+    const shoulderD = outerR * 0.99;
+    drawMiniGear(-shoulderD * 0.72, -shoulderD * 0.68, boardRadius * 0.085, 10, ringAngles[0] * 1.4, 0.6);
+    drawMiniGear(shoulderD * 0.72, -shoulderD * 0.68, boardRadius * 0.085, 10, -ringAngles[0] * 1.4, 0.6);
+
+    // 3. Rotating 3D-tilt altitude rings (gimballed almucantar ellipses)
+    const breathe = Math.sin(elapsed * 0.9) * 0.08;
     const altitudes = [
-      { rx: 0.86, ry: 0.42, rot: ringAngles[0] * 0.65, alpha: 0.22, width: 1.5, dash: [] },
-      { rx: 0.72, ry: 0.56, rot: -ringAngles[1] * 0.85, alpha: 0.24, width: 1.6, dash: [6, 4] },
-      { rx: 0.64, ry: 0.28, rot: ringAngles[2] * 1.4 + 0.9, alpha: 0.2, width: 1.3, dash: [] },
-      { rx: 0.48, ry: 0.82, rot: -ringAngles[0] * 0.5 + 0.5, alpha: 0.18, width: 1.2, dash: [3, 5] }
+      { rx: 0.86, ry: Math.max(0.2, 0.42 + breathe), rot: ringAngles[0] * 0.65, alpha: 0.28, width: 1.8, dash: [] },
+      { rx: 0.72, ry: Math.max(0.22, 0.56 - breathe), rot: -ringAngles[1] * 0.85, alpha: 0.26, width: 1.7, dash: [6, 4] },
+      { rx: 0.64, ry: Math.max(0.18, 0.28 + breathe * 0.7), rot: ringAngles[2] * 1.4 + 0.9, alpha: 0.24, width: 1.5, dash: [] },
+      { rx: 0.48, ry: Math.max(0.26, 0.82 - breathe * 0.6), rot: -ringAngles[0] * 0.5 + 0.5, alpha: 0.22, width: 1.4, dash: [3, 5] }
     ];
     for (const alt of altitudes) {
       ctx.save();
