@@ -11,6 +11,8 @@
   const comboBadge = document.getElementById("comboBadge");
   const comboVal = document.getElementById("comboVal");
   const seasonLabel = document.getElementById("seasonLabel");
+  const timerVal = document.getElementById("timerVal");
+  const hudWarning = document.getElementById("hudWarning");
   const siloPips = document.getElementById("siloPips");
   const equinoxFill = document.getElementById("equinoxFill");
   const equinoxReady = document.getElementById("equinoxReady");
@@ -334,10 +336,24 @@
     bestVal.textContent = Math.max(bestScore, score).toLocaleString();
     comboVal.textContent = `×${combo}`;
     const seasonIdx = (cycle - 1) % SEASONS.length;
-    seasonLabel.textContent = `CYCLE ${toRoman(cycle)} · ${SEASONS[seasonIdx].name}`;
+    seasonLabel.textContent = `LVL ${cycle} · ${SEASONS[seasonIdx].name}`;
+    const mins = String(Math.floor(elapsed / 60)).padStart(2, "0");
+    const secs = String(Math.floor(elapsed % 60)).padStart(2, "0");
+    timerVal.textContent = `${mins}:${secs}`;
     equinoxFill.style.width = `${Math.min(100, equinox)}%`;
     if (equinox >= 100) equinoxReady.classList.remove("hidden");
     else equinoxReady.classList.add("hidden");
+
+    const balDiff = chuteFill.right - chuteFill.left;
+    if (augerClog >= 60) {
+      hudWarning.textContent = "▲ AUGER CLOG [F]";
+      hudWarning.classList.remove("hidden");
+    } else if (Math.abs(balDiff) >= 55) {
+      hudWarning.textContent = balDiff > 0 ? "▲ FEED WEST MILL" : "▲ FEED EAST PORT";
+      hudWarning.classList.remove("hidden");
+    } else {
+      hudWarning.classList.add("hidden");
+    }
   }
 
   function toRoman(num) {
@@ -725,6 +741,7 @@
     if (state !== "playing") return;
 
     elapsed += dt;
+    updateHUD();
     const newCycle = 1 + Math.floor(elapsed / 26);
     if (newCycle > cycle) {
       cycle = newCycle;

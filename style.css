@@ -119,6 +119,30 @@ html, body {
   gap: 8px;
 }
 
+.center-pills {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.timer-pill {
+  font-variant-numeric: tabular-nums;
+  color: var(--ivory);
+}
+
+.hud-warning {
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(224, 90, 71, 0.85);
+  background: rgba(120, 28, 20, 0.78);
+  color: #ffb1a3;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  animation: pulseHint 0.55s infinite alternate ease-in-out;
+}
+
 .season-pill {
   padding: 5px 14px;
   border-radius: 999px;
