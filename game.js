@@ -143,6 +143,7 @@
   let bearingStar = null;
   let bearingTimer = 2.0;
   const STAR_NAMES = ["POLARIS", "VEGA", "SIRIUS", "ALTAIR", "SPICA", "ARCTURUS", "DENEB", "CAPELLA"];
+  const chuteFill = { left: 0, right: 0 };
 
   let ringAngles = [0, 0.8, 1.7];
   let grainSpawnTimer = 0;
@@ -379,6 +380,8 @@
     enemySpawnTimer = 1.1;
     bearingStar = null;
     bearingTimer = 1.8;
+    chuteFill.left = 0;
+    chuteFill.right = 0;
 
     // Seed initial golden grains so the player has immediate targets
     for (let i = 0; i < 4; i++) {
@@ -573,6 +576,21 @@
     AudioFX.harvest(combo);
     spawnBurst(x, y, g.solar ? "#fff0a6" : "#f0bd52", g.solar ? 14 : 8, g.solar ? 130 : 85);
     addFloater(x, y, `+${pts}`, g.solar ? "#fff4c2" : "#f6d57a");
+
+    // Route harvested grain into the competing output chutes (left = West Mill, right = East Port)
+    const side = Math.cos(g.angle) < 0 ? "left" : "right";
+    chuteFill[side] = Math.min(100, chuteFill[side] + (g.solar ? 32 : 18));
+    if (chuteFill[side] >= 100) {
+      chuteFill[side] = 0;
+      const shipBonus = 200 * combo;
+      score += shipBonus;
+      AudioFX.equinox();
+      const sx = side === "left" ? W * 0.22 : W * 0.78;
+      const label = side === "left" ? `WEST MILL +${shipBonus}` : `EAST PORT +${shipBonus}`;
+      const col = side === "left" ? "#f6d57a" : "#9ee7ff";
+      spawnBurst(sx, H * 0.87 - 8, col, 16, 130);
+      addFloater(sx, H * 0.87 - 34, label, col);
+    }
 
     comboBadge.classList.remove("pop");
     void comboBadge.offsetWidth;
@@ -1419,6 +1437,45 @@
       ctx.arc(lx, deckY - 48, 3.6, 0, Math.PI * 2);
       ctx.fill();
     }
+
+    // 7. Two competing output chutes on the platform deck
+    const drawOutputChute = (x, label, fill, color) => {
+      const cw = 96;
+      const ch = 10;
+      const y = deckY + 26;
+      ctx.save();
+      // Hopper spout
+      ctx.fillStyle = "#2b1f13";
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(x - 16, deckY - 2);
+      ctx.lineTo(x + 16, deckY - 2);
+      ctx.lineTo(x + 9, deckY + 12);
+      ctx.lineTo(x - 9, deckY + 12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Label
+      ctx.font = "700 9px system-ui, -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = color;
+      ctx.fillText(label, x, y - 5);
+
+      // Fill meter bar
+      ctx.fillStyle = "rgba(0,0,0,0.55)";
+      ctx.fillRect(x - cw / 2, y, cw, ch);
+      ctx.fillStyle = color;
+      ctx.fillRect(x - cw / 2 + 1, y + 1, Math.max(0, (cw - 2) * (fill / 100)), ch - 2);
+      ctx.strokeStyle = "rgba(217, 164, 65, 0.45)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x - cw / 2, y, cw, ch);
+      ctx.restore();
+    };
+
+    drawOutputChute(W * 0.22, "WEST MILL", chuteFill.left, "#f6d57a");
+    drawOutputChute(W * 0.78, "EAST PORT", chuteFill.right, "#9ee7ff");
   }
 
   function drawAstrolabeMachine(season) {
