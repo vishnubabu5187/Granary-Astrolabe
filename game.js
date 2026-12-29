@@ -140,6 +140,9 @@
   let stars = [];
   let shootingStars = [];
   let shootingStarTimer = 4;
+  let bearingStar = null;
+  let bearingTimer = 2.0;
+  const STAR_NAMES = ["POLARIS", "VEGA", "SIRIUS", "ALTAIR", "SPICA", "ARCTURUS", "DENEB", "CAPELLA"];
 
   let ringAngles = [0, 0.8, 1.7];
   let grainSpawnTimer = 0;
@@ -374,6 +377,8 @@
 
     grainSpawnTimer = 0.25;
     enemySpawnTimer = 1.1;
+    bearingStar = null;
+    bearingTimer = 1.8;
 
     // Seed initial golden grains so the player has immediate targets
     for (let i = 0; i < 4; i++) {
@@ -448,6 +453,48 @@
     if (hits >= 2) {
       addFloater(cx + Math.cos(angle) * (boardRadius * 0.52), cy + Math.sin(angle) * (boardRadius * 0.52), `ALIGNMENT ×${hits}`, "#f6d57a");
     }
+
+    // Check Star Bearing + Ring alignment challenge
+    if (bearingStar && player.ring === bearingStar.ring && Math.abs(angleDiff(angle, bearingStar.angle)) < 0.16) {
+      completeBearingStar();
+    }
+  }
+
+  function spawnBearingStar() {
+    const angle = Math.random() * Math.PI * 2;
+    const ring = Math.floor(Math.random() * 3);
+    const name = STAR_NAMES[Math.floor(Math.random() * STAR_NAMES.length)];
+    bearingStar = {
+      angle,
+      ring,
+      name,
+      life: 16,
+      maxLife: 16,
+      hold: 0
+    };
+  }
+
+  function completeBearingStar() {
+    if (!bearingStar) return;
+    const sr = RING_FRACS[bearingStar.ring] * boardRadius;
+    const sx = cx + Math.cos(bearingStar.angle) * sr;
+    const sy = cy + Math.sin(bearingStar.angle) * sr;
+    const bonus = 250 * combo;
+    score += bonus;
+    equinox = Math.min(100, equinox + 22);
+    combo = Math.min(8, combo + 1);
+    comboTimer = 3.5;
+
+    AudioFX.equinox();
+    flashAlpha = 0.22;
+    addShake(0.18, 5);
+    spawnBurst(sx, sy, "#fff4c2", 18, 150);
+    spawnBurst(sx, sy, "#9ee7ff", 12, 110);
+    shockwaves.push({ r: boardRadius * 0.16, maxR: boardRadius * 1.04, life: 0.48, maxLife: 0.48, color: "#9ee7ff" });
+    addFloater(sx, sy - 12, `RING LOCKED · ${bearingStar.name} +${bonus}`, "#d6f4ff");
+    bearingStar = null;
+    bearingTimer = 4.5;
+    updateHUD();
   }
 
   function triggerEquinox() {
@@ -786,6 +833,25 @@
       f.life -= dt;
       if (f.life <= 0) floaters.splice(i, 1);
     }
+
+    // Star bearing alignment challenge
+    if (!bearingStar) {
+      bearingTimer -= dt;
+      if (bearingTimer <= 0) spawnBearingStar();
+    } else {
+      bearingStar.life -= dt;
+      const aligned = player.ring === bearingStar.ring && Math.abs(angleDiff(player.angle, bearingStar.angle)) < 0.14;
+      if (aligned) {
+        bearingStar.hold += dt;
+        if (bearingStar.hold >= 0.9) completeBearingStar();
+      } else {
+        bearingStar.hold = Math.max(0, bearingStar.hold - dt * 1.4);
+      }
+      if (bearingStar && bearingStar.life <= 0) {
+        bearingStar = null;
+        bearingTimer = 3.5;
+      }
+    }
   }
 
   // ---------- Render ----------
@@ -823,6 +889,11 @@
 
     // Outer engraved zodiac dial
     drawZodiacDial(boardRadius * 0.94, ringAngles[2] * 0.45, season.ring);
+
+    // Target Star & Bearing Indicator
+    if (bearingStar && (state === "playing" || state === "paused")) {
+      drawBearingStar();
+    }
 
     // Three concentric playable astrolabe rings
     RING_FRACS.forEach((frac, i) => {
@@ -1384,6 +1455,92 @@
     }
     ctx.restore();
 
+    ctx.restore();
+  }
+
+  function drawBearingStar() {
+    const a = bearingStar.angle;
+    const deg = String(Math.round((((a * 180) / Math.PI) + 450) % 360)).padStart(3, "0");
+    const angleAligned = Math.abs(angleDiff(player.angle, a)) < 0.14;
+    const ringAligned = player.ring === bearingStar.ring;
+    const aligned = angleAligned && ringAligned;
+    const r = boardRadius * 0.94;
+    const tr = RING_FRACS[bearingStar.ring] * boardRadius;
+    const sx = cx + Math.cos(a) * r;
+    const sy = cy + Math.sin(a) * r;
+    const tx = cx + Math.cos(a) * tr;
+    const ty = cy + Math.sin(a) * tr;
+
+    ctx.save();
+    // Highlight target ring subtly when star challenge is active
+    ctx.strokeStyle = ringAligned ? "rgba(184, 242, 255, 0.55)" : "rgba(158, 231, 255, 0.22)";
+    ctx.lineWidth = ringAligned ? 3 : 1.5;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    ctx.arc(cx, cy, tr, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Dashed bearing sightline from core to star
+    ctx.strokeStyle = aligned ? "rgba(158, 231, 255, 0.8)" : "rgba(158, 231, 255, 0.34)";
+    ctx.lineWidth = aligned ? 2.4 : 1.4;
+    ctx.setLineDash([5, 6]);
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * boardRadius * 0.18, cy + Math.sin(a) * boardRadius * 0.18);
+    ctx.lineTo(sx, sy);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Target node reticle on the required ring
+    ctx.strokeStyle = aligned ? "#ffffff" : "#9ee7ff";
+    ctx.lineWidth = aligned ? 2.5 : 1.8;
+    ctx.beginPath();
+    ctx.arc(tx, ty, aligned ? 17 : 14, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Hold progress arc around the target ring node
+    const progress = Math.min(1, bearingStar.hold / 0.9);
+    if (progress > 0) {
+      ctx.strokeStyle = "#fff4c2";
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(tx, ty, 22, -Math.PI / 2, -Math.PI / 2 + progress * Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // 4-point celestial star glow
+    const glow = ctx.createRadialGradient(sx, sy, 2, sx, sy, 26);
+    glow.addColorStop(0, "rgba(214, 244, 255, 0.95)");
+    glow.addColorStop(0.5, "rgba(120, 206, 255, 0.4)");
+    glow.addColorStop(1, "rgba(120, 206, 255, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(sx, sy, 26, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.translate(sx, sy);
+    ctx.rotate(elapsed * 1.4);
+    ctx.fillStyle = aligned ? "#ffffff" : "#b8f2ff";
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const sa = (i * Math.PI) / 4;
+      const rad = i % 2 === 0 ? 12 : 4;
+      if (i === 0) ctx.moveTo(Math.cos(sa) * rad, Math.sin(sa) * rad);
+      else ctx.lineTo(Math.cos(sa) * rad, Math.sin(sa) * rad);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Bearing label & degree readout
+    ctx.save();
+    ctx.font = "700 10px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const lx = cx + Math.cos(a) * (r + 28);
+    const ly = cy + Math.sin(a) * (r + 28);
+    ctx.fillStyle = aligned ? "#ffffff" : "#b8f2ff";
+    ctx.fillText(`${bearingStar.name} ${deg}°`, lx, ly);
     ctx.restore();
   }
 
