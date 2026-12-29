@@ -42,7 +42,7 @@
         if (AC) this.ctx = new AC();
       }
       if (this.ctx && this.ctx.state === "suspended") {
-        this.ctx.resume().catch(() => {});
+        this.ctx.resume().catch(() => { });
       }
     },
     tone(freq, dur, type = "sine", vol = 0.09, slideTo = null) {
@@ -148,6 +148,7 @@
   const chuteFill = { left: 0, right: 0 };
   let augerClog = 0; // 0..100
   let augerAngle = 0;
+  let tutorialDone = false;
 
   let ringAngles = [0, 0.8, 1.7];
   let grainSpawnTimer = 0;
@@ -402,6 +403,8 @@
     chuteFill.left = 0;
     chuteFill.right = 0;
     augerClog = 0;
+    tutorialDone = false;
+    spawnBearingStar();
 
     // Seed initial golden grains so the player has immediate targets
     for (let i = 0; i < 4; i++) {
@@ -526,6 +529,10 @@
     spawnBurst(sx, sy, "#9ee7ff", 12, 110);
     shockwaves.push({ r: boardRadius * 0.16, maxR: boardRadius * 1.04, life: 0.48, maxLife: 0.48, color: "#9ee7ff" });
     addFloater(sx, sy - 12, `RING LOCKED · ${bearingStar.name} +${bonus}`, "#d6f4ff");
+    if (!tutorialDone && cycle === 1) {
+      tutorialDone = true;
+      addFloater(cx, cy - boardRadius * 0.34, "TUTORIAL COMPLETE!", "#8ef0b2");
+    }
     bearingStar = null;
     bearingTimer = 4.5;
     updateHUD();
@@ -746,7 +753,8 @@
     if (newCycle > cycle) {
       cycle = newCycle;
       shockwaves.push({ r: boardRadius * 0.16, maxR: boardRadius * 1.15, life: 0.55, maxLife: 0.55, color: "#f6d57a" });
-      addFloater(cx, cy - boardRadius * 0.22, `CYCLE ${toRoman(cycle)}`, "#fff4c2");
+      const banner = cycle === 2 ? "LVL 2 · SPLIT LANE" : `CYCLE ${toRoman(cycle)}`;
+      addFloater(cx, cy - boardRadius * 0.22, banner, "#fff4c2");
       AudioFX.equinox();
       updateHUD();
     }
@@ -811,7 +819,9 @@
     enemySpawnTimer -= dt;
     if (enemySpawnTimer <= 0) {
       spawnEnemy();
-      enemySpawnTimer = Math.max(0.75, 2.2 - cycle * 0.18);
+      enemySpawnTimer = (!tutorialDone && cycle === 1)
+        ? 4.6
+        : Math.max(0.75, 2.2 - cycle * 0.18);
     }
 
     // Update grains & player pickup collision
@@ -905,13 +915,21 @@
       }
     }
 
-    // Auger hopper gradual clogging challenge
+    // Auger hopper gradual clogging challenge (gentle during Level 1 tutorial)
+    const clogRate = (!tutorialDone && cycle === 1) ? 0.6 : (2.6 + cycle * 0.45);
     augerAngle += dt * (5.5 * (1 - augerClog / 130));
-    augerClog = Math.min(100, augerClog + dt * (2.6 + cycle * 0.45));
+    augerClog = Math.min(100, augerClog + dt * clogRate);
     if (augerClog >= 100) {
       augerClog = 0;
       damageCore(W * 0.5, H * 0.87 - 8);
       addFloater(W * 0.5, H * 0.87 - 38, "AUGER JAMMED!", "#ff856d");
+    }
+
+    // Level 2+ competing output chutes slowly drain under active demand
+    if (cycle >= 2) {
+      const drain = 1.6 + (cycle - 2) * 0.5;
+      chuteFill.left = Math.max(0, chuteFill.left - drain * dt);
+      chuteFill.right = Math.max(0, chuteFill.right - drain * dt);
     }
   }
 
@@ -947,6 +965,11 @@
 
     // Intricate brass astrolabe machine with rotating altitude rings (almucantars)
     drawAstrolabeMachine(season);
+
+    // Level 2+ split-lane meridian dividing West Mill and East Port lanes
+    if (cycle >= 2) {
+      drawSplitLaneDivider();
+    }
 
     // Outer engraved zodiac dial
     drawZodiacDial(boardRadius * 0.94, ringAngles[2] * 0.45, season.ring);
@@ -1142,6 +1165,34 @@
     if (flashAlpha > 0) {
       ctx.fillStyle = `rgba(255, 232, 165, ${flashAlpha})`;
       ctx.fillRect(0, 0, W, H);
+    }
+
+    // Level 1 Tutorial guidance banner
+    if (state === "playing" && cycle === 1 && !tutorialDone && bearingStar) {
+      const ringOk = player.ring === bearingStar.ring;
+      const angleOk = Math.abs(angleDiff(player.angle, bearingStar.angle)) < 0.14;
+      const msg = !ringOk
+        ? "TUTORIAL · Shift to the dashed cyan ring  [W / S  or  ↑ / ↓]"
+        : !angleOk
+          ? `TUTORIAL · Align bearing with ${bearingStar.name}  [A / D  or  ← / →]`
+          : "TUTORIAL · Hold steady or press [SPACE] to lock in!";
+      ctx.save();
+      ctx.font = "600 12px system-ui, -apple-system, sans-serif";
+      const tw = ctx.measureText(msg).width + 28;
+      const bx = cx - tw / 2;
+      const by = 82;
+      ctx.fillStyle = "rgba(18, 14, 10, 0.78)";
+      ctx.strokeStyle = (ringOk && angleOk) ? "rgba(142, 240, 178, 0.7)" : "rgba(158, 231, 255, 0.55)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(bx, by, tw, 28, 14) : ctx.rect(bx, by, tw, 28);
+      ctx.fill();
+      ctx.stroke();
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = (ringOk && angleOk) ? "#8ef0b2" : "#d6f4ff";
+      ctx.fillText(msg, cx, by + 14);
+      ctx.restore();
     }
 
     ctx.restore();
@@ -1608,6 +1659,46 @@
       ctx.fillStyle = `rgba(255, 133, 109, ${warnPulse})`;
       ctx.fillText("▲ AUGER CLOG [F]", hx, hy - 22);
     }
+    ctx.restore();
+  }
+
+  function drawSplitLaneDivider() {
+    ctx.save();
+    // Subtle left (amber) / right (cyan) lane tint halves
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, boardRadius * 0.9, Math.PI / 2, Math.PI * 1.5);
+    ctx.closePath();
+    ctx.fillStyle = "rgba(246, 213, 122, 0.045)";
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, boardRadius * 0.9, -Math.PI / 2, Math.PI / 2);
+    ctx.closePath();
+    ctx.fillStyle = "rgba(158, 231, 255, 0.045)";
+    ctx.fill();
+    ctx.restore();
+
+    // Vertical brass split-lane divider line
+    ctx.strokeStyle = "rgba(246, 213, 122, 0.42)";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([7, 7]);
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - boardRadius * 0.92);
+    ctx.lineTo(cx, cy + boardRadius * 0.92);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Lane labels
+    ctx.font = "700 10px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "rgba(246, 213, 122, 0.78)";
+    ctx.fillText("◀ WEST MILL", cx - boardRadius * 0.48, cy - boardRadius * 0.96);
+    ctx.fillStyle = "rgba(158, 231, 255, 0.78)";
+    ctx.fillText("EAST PORT ▶", cx + boardRadius * 0.48, cy - boardRadius * 0.96);
     ctx.restore();
   }
 
