@@ -1,0 +1,1107 @@
+(() => {
+  "use strict";
+
+  // ---------- DOM ----------
+  const canvas = document.getElementById("gameCanvas");
+  const ctx = canvas.getContext("2d");
+
+  const hud = document.getElementById("hud");
+  const scoreVal = document.getElementById("scoreVal");
+  const bestVal = document.getElementById("bestVal");
+  const comboBadge = document.getElementById("comboBadge");
+  const comboVal = document.getElementById("comboVal");
+  const seasonLabel = document.getElementById("seasonLabel");
+  const siloPips = document.getElementById("siloPips");
+  const equinoxFill = document.getElementById("equinoxFill");
+  const equinoxReady = document.getElementById("equinoxReady");
+
+  const titleOverlay = document.getElementById("titleOverlay");
+  const pauseOverlay = document.getElementById("pauseOverlay");
+  const gameOverOverlay = document.getElementById("gameOverOverlay");
+  const titleBest = document.getElementById("titleBest");
+  const finalScore = document.getElementById("finalScore");
+  const finalBest = document.getElementById("finalBest");
+  const finalCycle = document.getElementById("finalCycle");
+
+  const playBtn = document.getElementById("playBtn");
+  const resumeBtn = document.getElementById("resumeBtn");
+  const restartPauseBtn = document.getElementById("restartPauseBtn");
+  const retryBtn = document.getElementById("retryBtn");
+  const muteBtn = document.getElementById("muteBtn");
+  const pauseBtn = document.getElementById("pauseBtn");
+
+  // ---------- Audio (Web Audio API procedural synth) ----------
+  const AudioFX = {
+    ctx: null,
+    muted: false,
+    init() {
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) this.ctx = new AC();
+      }
+      if (this.ctx && this.ctx.state === "suspended") {
+        this.ctx.resume().catch(() => {});
+      }
+    },
+    tone(freq, dur, type = "sine", vol = 0.09, slideTo = null) {
+      if (this.muted || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      if (slideTo !== null) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(40, slideTo), now + dur);
+      }
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(vol, now + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + dur + 0.02);
+    },
+    harvest(combo) {
+      const scale = [523.25, 587.33, 659.25, 783.99, 880, 987.77, 1046.5, 1174.66];
+      const f = scale[Math.min(scale.length - 1, combo - 1)];
+      this.tone(f, 0.16, "triangle", 0.09);
+      this.tone(f * 1.5, 0.11, "sine", 0.045);
+    },
+    shift() {
+      this.tone(310, 0.07, "triangle", 0.055, 480);
+    },
+    pulse() {
+      this.tone(420, 0.18, "sawtooth", 0.055, 140);
+      this.tone(840, 0.12, "sine", 0.05, 520);
+    },
+    shatter() {
+      this.tone(240, 0.14, "square", 0.045, 90);
+      this.tone(620, 0.09, "triangle", 0.04, 280);
+    },
+    damage() {
+      this.tone(130, 0.34, "sawtooth", 0.1, 52);
+    },
+    equinox() {
+      this.tone(220, 0.7, "triangle", 0.12, 440);
+      this.tone(329.6, 0.65, "sine", 0.08, 659.2);
+      this.tone(440, 0.8, "sine", 0.07, 880);
+    }
+  };
+
+  // ---------- Constants ----------
+  const STORAGE_KEY = "granary_astrolabe_best_v1";
+  const MAX_HP = 5;
+  const RING_FRACS = [0.34, 0.56, 0.78]; // inner, middle, outer radii relative to boardRadius
+  const SEASONS = [
+    { name: "SPRING", glow: "rgba(235, 198, 95, 0.18)", ring: "#d9a441", bg: "#1c150c" },
+    { name: "SUMMER", glow: "rgba(255, 174, 66, 0.22)", ring: "#e8a33a", bg: "#21140b" },
+    { name: "AUTUMN", glow: "rgba(224, 120, 62, 0.22)", ring: "#cf7d3e", bg: "#1e110c" },
+    { name: "SOLSTICE", glow: "rgba(182, 210, 255, 0.18)", ring: "#d8be7d", bg: "#141219" }
+  ];
+  const ZODIAC_GLYPHS = ["☉", "☽", "☿", "♀", "♂", "♃", "♄", "✦", "◈", "☤", "✧", "⬡"];
+
+  // ---------- State ----------
+  let W = 0, H = 0, cx = 0, cy = 0, boardRadius = 260, dpr = 1;
+  let state = "title"; // title | playing | paused | gameover
+  let bestScore = parseInt(localStorage.getItem(STORAGE_KEY) || "0", 10) || 0;
+  titleBest.textContent = bestScore.toLocaleString();
+  bestVal.textContent = bestScore.toLocaleString();
+
+  let score = 0;
+  let hp = MAX_HP;
+  let combo = 1;
+  let comboTimer = 0;
+  let equinox = 0; // 0..100
+  let elapsed = 0;
+  let cycle = 1;
+  let pulseCooldown = 0;
+  let shakeTime = 0;
+  let shakeMag = 0;
+  let flashAlpha = 0;
+
+  const player = {
+    ring: 1, // 0, 1, 2
+    radius: 0,
+    angle: -Math.PI / 2,
+    angVel: 0,
+    trail: []
+  };
+
+  let grains = [];
+  let enemies = [];
+  let beams = [];
+  let particles = [];
+  let floaters = [];
+  let shockwaves = [];
+  let motes = [];
+
+  let ringAngles = [0, 0.8, 1.7];
+  let grainSpawnTimer = 0;
+  let enemySpawnTimer = 0;
+
+  // ---------- Input ----------
+  const keys = {};
+  let pointerActive = false;
+  let pointerAngle = null;
+
+  window.addEventListener("keydown", (e) => {
+    const k = e.key.toLowerCase();
+    if (["arrowleft", "arrowright", "arrowup", "arrowdown", " ", "spacebar"].includes(k)) {
+      e.preventDefault();
+    }
+    keys[k] = true;
+
+    if (k === "m") toggleMute();
+
+    if (state === "title" && (k === "enter" || k === " ")) {
+      startGame();
+      return;
+    }
+    if (state === "gameover" && (k === "enter" || k === " ")) {
+      startGame();
+      return;
+    }
+    if ((k === "p" || k === "escape") && (state === "playing" || state === "paused")) {
+      togglePause();
+      return;
+    }
+
+    if (state !== "playing") return;
+
+    if (k === "w" || k === "arrowup") shiftRing(1);
+    if (k === "s" || k === "arrowdown") shiftRing(-1);
+    if (k === " ") firePulse();
+    if (k === "shift" || k === "e") triggerEquinox();
+  });
+
+  window.addEventListener("keyup", (e) => {
+    keys[e.key.toLowerCase()] = false;
+  });
+
+  canvas.addEventListener("pointermove", (e) => {
+    if (state !== "playing") return;
+    const rect = canvas.getBoundingClientRect();
+    const dx = e.clientX - rect.left - cx;
+    const dy = e.clientY - rect.top - cy;
+    pointerAngle = Math.atan2(dy, dx);
+    pointerActive = true;
+  });
+
+  canvas.addEventListener("pointerdown", (e) => {
+    AudioFX.init();
+    if (state !== "playing") return;
+    if (e.button === 2) {
+      triggerEquinox();
+      return;
+    }
+    const rect = canvas.getBoundingClientRect();
+    const dx = e.clientX - rect.left - cx;
+    const dy = e.clientY - rect.top - cy;
+    const dist = Math.hypot(dx, dy);
+    pointerAngle = Math.atan2(dy, dx);
+    pointerActive = true;
+
+    // Snap ring if user clicks noticeably close to another ring
+    let nearest = player.ring;
+    let bestDiff = Infinity;
+    for (let i = 0; i < RING_FRACS.length; i++) {
+      const r = RING_FRACS[i] * boardRadius;
+      const diff = Math.abs(dist - r);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        nearest = i;
+      }
+    }
+    if (nearest !== player.ring && bestDiff < boardRadius * 0.14) {
+      player.ring = nearest;
+      AudioFX.shift();
+    }
+    firePulse();
+  });
+
+  canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+
+  canvas.addEventListener("wheel", (e) => {
+    if (state !== "playing") return;
+    e.preventDefault();
+    if (e.deltaY < 0) shiftRing(1);
+    else if (e.deltaY > 0) shiftRing(-1);
+  }, { passive: false });
+
+  // Buttons
+  playBtn.addEventListener("click", () => { AudioFX.init(); startGame(); });
+  resumeBtn.addEventListener("click", togglePause);
+  restartPauseBtn.addEventListener("click", () => { AudioFX.init(); startGame(); });
+  retryBtn.addEventListener("click", () => { AudioFX.init(); startGame(); });
+  pauseBtn.addEventListener("click", togglePause);
+  muteBtn.addEventListener("click", toggleMute);
+
+  function toggleMute() {
+    AudioFX.muted = !AudioFX.muted;
+    muteBtn.textContent = AudioFX.muted ? "✕" : "♪";
+    muteBtn.style.opacity = AudioFX.muted ? "0.55" : "1";
+  }
+
+  function togglePause() {
+    if (state === "playing") {
+      state = "paused";
+      pauseOverlay.classList.remove("hidden");
+    } else if (state === "paused") {
+      state = "playing";
+      pauseOverlay.classList.add("hidden");
+    }
+  }
+
+  // ---------- Resize ----------
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = Math.floor(W * dpr);
+    canvas.height = Math.floor(H * dpr);
+    canvas.style.width = `${W}px`;
+    canvas.style.height = `${H}px`;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    cx = W / 2;
+    cy = H / 2 + 8;
+    boardRadius = Math.max(150, Math.min(W, H) * 0.43);
+    if (player.radius === 0) {
+      player.radius = RING_FRACS[player.ring] * boardRadius;
+    }
+  }
+  window.addEventListener("resize", resize);
+  resize();
+
+  // Initialize ambient dust motes
+  for (let i = 0; i < 42; i++) {
+    motes.push({
+      x: Math.random() * W,
+      y: Math.random() * H,
+      r: 0.8 + Math.random() * 1.8,
+      vx: (Math.random() - 0.5) * 14,
+      vy: -6 - Math.random() * 14,
+      a: 0.15 + Math.random() * 0.35
+    });
+  }
+
+  // ---------- HUD Helpers ----------
+  function renderSiloPips() {
+    siloPips.innerHTML = "";
+    for (let i = 0; i < MAX_HP; i++) {
+      const pip = document.createElement("div");
+      pip.className = i < hp ? "silo-pip" : "silo-pip lost";
+      siloPips.appendChild(pip);
+    }
+  }
+
+  function updateHUD() {
+    scoreVal.textContent = score.toLocaleString();
+    bestVal.textContent = Math.max(bestScore, score).toLocaleString();
+    comboVal.textContent = `×${combo}`;
+    const seasonIdx = (cycle - 1) % SEASONS.length;
+    seasonLabel.textContent = `CYCLE ${toRoman(cycle)} · ${SEASONS[seasonIdx].name}`;
+    equinoxFill.style.width = `${Math.min(100, equinox)}%`;
+    if (equinox >= 100) equinoxReady.classList.remove("hidden");
+    else equinoxReady.classList.add("hidden");
+  }
+
+  function toRoman(num) {
+    const pairs = [
+      [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]
+    ];
+    let out = "";
+    let n = num;
+    for (const [v, s] of pairs) {
+      while (n >= v) { out += s; n -= v; }
+    }
+    return out || String(num);
+  }
+
+  // ---------- Game Lifecycle ----------
+  function startGame() {
+    state = "playing";
+    score = 0;
+    hp = MAX_HP;
+    combo = 1;
+    comboTimer = 0;
+    equinox = 0;
+    elapsed = 0;
+    cycle = 1;
+    pulseCooldown = 0;
+    shakeTime = 0;
+    flashAlpha = 0;
+
+    player.ring = 1;
+    player.radius = RING_FRACS[1] * boardRadius;
+    player.angle = -Math.PI / 2;
+    player.angVel = 0;
+    player.trail = [];
+
+    grains = [];
+    enemies = [];
+    beams = [];
+    particles = [];
+    floaters = [];
+    shockwaves = [];
+
+    grainSpawnTimer = 0.25;
+    enemySpawnTimer = 1.1;
+
+    // Seed initial golden grains so the player has immediate targets
+    for (let i = 0; i < 4; i++) {
+      spawnGrain(i % 3, (i * Math.PI) / 2 + 0.3);
+    }
+
+    titleOverlay.classList.add("hidden");
+    pauseOverlay.classList.add("hidden");
+    gameOverOverlay.classList.add("hidden");
+    hud.classList.remove("hidden");
+    renderSiloPips();
+    updateHUD();
+  }
+
+  function endGame() {
+    state = "gameover";
+    if (score > bestScore) {
+      bestScore = score;
+      localStorage.setItem(STORAGE_KEY, String(bestScore));
+    }
+    titleBest.textContent = bestScore.toLocaleString();
+    finalScore.textContent = score.toLocaleString();
+    finalBest.textContent = bestScore.toLocaleString();
+    finalCycle.textContent = String(cycle);
+    hud.classList.add("hidden");
+    gameOverOverlay.classList.remove("hidden");
+  }
+
+  // ---------- Actions ----------
+  function shiftRing(delta) {
+    const next = Math.max(0, Math.min(2, player.ring + delta));
+    if (next !== player.ring) {
+      player.ring = next;
+      AudioFX.shift();
+      const px = cx + Math.cos(player.angle) * player.radius;
+      const py = cy + Math.sin(player.angle) * player.radius;
+      spawnBurst(px, py, "#f6d57a", 6, 65);
+    }
+  }
+
+  function firePulse() {
+    if (pulseCooldown > 0) return;
+    pulseCooldown = 0.22;
+    AudioFX.pulse();
+
+    const angle = player.angle;
+    const innerR = boardRadius * 0.14;
+    const outerR = boardRadius * 1.05;
+    beams.push({ angle, life: 0.22, maxLife: 0.22, innerR, outerR });
+    addShake(0.08, 3);
+
+    // Hit enemies & harvest grains along the radial spoke
+    const hitAngleTol = 0.22;
+    let hits = 0;
+
+    for (let i = enemies.length - 1; i >= 0; i--) {
+      const en = enemies[i];
+      if (Math.abs(angleDiff(en.angle, angle)) < hitAngleTol) {
+        shatterEnemy(i, true);
+        hits++;
+      }
+    }
+
+    for (let i = grains.length - 1; i >= 0; i--) {
+      const g = grains[i];
+      if (Math.abs(angleDiff(g.angle, angle)) < hitAngleTol * 0.9) {
+        harvestGrain(i);
+      }
+    }
+
+    if (hits >= 2) {
+      addFloater(cx + Math.cos(angle) * (boardRadius * 0.52), cy + Math.sin(angle) * (boardRadius * 0.52), `ALIGNMENT ×${hits}`, "#f6d57a");
+    }
+  }
+
+  function triggerEquinox() {
+    if (equinox < 100) return;
+    equinox = 0;
+    AudioFX.equinox();
+    flashAlpha = 0.48;
+    addShake(0.45, 10);
+    shockwaves.push({ r: boardRadius * 0.12, maxR: boardRadius * 1.25, life: 0.7, maxLife: 0.7, color: "#f6d57a" });
+
+    // Convert all enemies into bonus points & burst
+    let cleared = 0;
+    for (let i = enemies.length - 1; i >= 0; i--) {
+      const en = enemies[i];
+      const ex = cx + Math.cos(en.angle) * en.r;
+      const ey = cy + Math.sin(en.angle) * en.r;
+      spawnBurst(ex, ey, "#f6d57a", 12, 150);
+      enemies.splice(i, 1);
+      cleared++;
+    }
+    // Harvest all grains
+    for (let i = grains.length - 1; i >= 0; i--) {
+      harvestGrain(i);
+    }
+    const bonus = (cleared + 1) * 150;
+    score += bonus;
+    addFloater(cx, cy - boardRadius * 0.2, `EQUINOX +${bonus}`, "#fff2c2");
+    updateHUD();
+  }
+
+  // ---------- Spawners ----------
+  function spawnGrain(ringIdx = null, fixedAngle = null) {
+    const rIdx = ringIdx !== null ? ringIdx : Math.floor(Math.random() * 3);
+    const angle = fixedAngle !== null ? fixedAngle : Math.random() * Math.PI * 2;
+    const isSolar = Math.random() < 0.2;
+    grains.push({
+      ring: rIdx,
+      angle,
+      angVel: (rIdx === 1 ? -1 : 1) * (0.18 + Math.random() * 0.16),
+      life: 11,
+      maxLife: 11,
+      solar: isSolar,
+      pulse: Math.random() * Math.PI * 2
+    });
+  }
+
+  function spawnEnemy() {
+    const angle = Math.random() * Math.PI * 2;
+    const isCrow = cycle >= 2 && Math.random() < 0.38;
+    const speedBase = 40 + cycle * 9;
+    enemies.push({
+      type: isCrow ? "crow" : "scarab",
+      angle,
+      r: boardRadius * 1.12,
+      speed: isCrow ? speedBase * 1.32 : speedBase,
+      swirl: isCrow ? (Math.random() < 0.5 ? 1 : -1) * (0.55 + Math.random() * 0.35) : 0,
+      hp: 1,
+      wobble: Math.random() * Math.PI * 2
+    });
+  }
+
+  // ---------- Effects ----------
+  function harvestGrain(idx) {
+    const g = grains[idx];
+    const r = RING_FRACS[g.ring] * boardRadius;
+    const x = cx + Math.cos(g.angle) * r;
+    const y = cy + Math.sin(g.angle) * r;
+    grains.splice(idx, 1);
+
+    combo = Math.min(8, combo + 1);
+    comboTimer = 3.2;
+    const pts = (g.solar ? 120 : 50) * combo;
+    score += pts;
+    equinox = Math.min(100, equinox + (g.solar ? 14 : 7));
+
+    AudioFX.harvest(combo);
+    spawnBurst(x, y, g.solar ? "#fff0a6" : "#f0bd52", g.solar ? 14 : 8, g.solar ? 130 : 85);
+    addFloater(x, y, `+${pts}`, g.solar ? "#fff4c2" : "#f6d57a");
+
+    comboBadge.classList.remove("pop");
+    void comboBadge.offsetWidth;
+    comboBadge.classList.add("pop");
+    updateHUD();
+  }
+
+  function shatterEnemy(idx, byPulse = false) {
+    const en = enemies[idx];
+    const x = cx + Math.cos(en.angle) * en.r;
+    const y = cy + Math.sin(en.angle) * en.r;
+    enemies.splice(idx, 1);
+
+    combo = Math.min(8, combo + 1);
+    comboTimer = 3.2;
+    const pts = (en.type === "crow" ? 110 : 75) * combo;
+    score += pts;
+    equinox = Math.min(100, equinox + (byPulse ? 9 : 6));
+
+    AudioFX.shatter();
+    spawnBurst(x, y, "#e05a47", 12, 130);
+    spawnBurst(x, y, "#f6d57a", 5, 70);
+    addFloater(x, y, `+${pts}`, "#ffd3a1");
+    addShake(0.1, 4);
+    updateHUD();
+  }
+
+  function damageCore(x, y) {
+    hp = Math.max(0, hp - 1);
+    combo = 1;
+    comboTimer = 0;
+    AudioFX.damage();
+    addShake(0.32, 10);
+    flashAlpha = 0.28;
+    spawnBurst(x, y, "#e05a47", 18, 160);
+    shockwaves.push({ r: boardRadius * 0.14, maxR: boardRadius * 0.48, life: 0.35, maxLife: 0.35, color: "#e05a47" });
+    renderSiloPips();
+    updateHUD();
+
+    if (hp <= 0) {
+      endGame();
+    }
+  }
+
+  function spawnBurst(x, y, color, count, speed) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const v = (0.35 + Math.random() * 0.85) * speed;
+      particles.push({
+        x, y,
+        vx: Math.cos(a) * v,
+        vy: Math.sin(a) * v,
+        r: 1.8 + Math.random() * 2.8,
+        color,
+        life: 0.28 + Math.random() * 0.32,
+        maxLife: 0.6
+      });
+    }
+  }
+
+  function addFloater(x, y, text, color) {
+    floaters.push({ x, y, text, color, life: 0.85, maxLife: 0.85 });
+  }
+
+  function addShake(dur, mag) {
+    shakeTime = Math.max(shakeTime, dur);
+    shakeMag = Math.max(shakeMag, mag);
+  }
+
+  function angleDiff(a, b) {
+    let d = (a - b + Math.PI * 3) % (Math.PI * 2) - Math.PI;
+    return d;
+  }
+
+  // ---------- Update ----------
+  function update(dt) {
+    // Rotate rings slowly even on title screen
+    ringAngles[0] += dt * 0.12;
+    ringAngles[1] -= dt * 0.08;
+    ringAngles[2] += dt * 0.05;
+
+    // Ambient motes
+    for (const m of motes) {
+      m.x += m.vx * dt;
+      m.y += m.vy * dt;
+      if (m.y < -10) { m.y = H + 10; m.x = Math.random() * W; }
+      if (m.x < -10) m.x = W + 10;
+      if (m.x > W + 10) m.x = -10;
+    }
+
+    if (state !== "playing") return;
+
+    elapsed += dt;
+    const newCycle = 1 + Math.floor(elapsed / 26);
+    if (newCycle > cycle) {
+      cycle = newCycle;
+      shockwaves.push({ r: boardRadius * 0.16, maxR: boardRadius * 1.15, life: 0.55, maxLife: 0.55, color: "#f6d57a" });
+      addFloater(cx, cy - boardRadius * 0.22, `CYCLE ${toRoman(cycle)}`, "#fff4c2");
+      AudioFX.equinox();
+      updateHUD();
+    }
+
+    if (pulseCooldown > 0) pulseCooldown -= dt;
+    if (shakeTime > 0) shakeTime = Math.max(0, shakeTime - dt);
+    if (flashAlpha > 0) flashAlpha = Math.max(0, flashAlpha - dt * 1.2);
+
+    if (combo > 1) {
+      comboTimer -= dt;
+      if (comboTimer <= 0) {
+        combo = 1;
+        updateHUD();
+      }
+    }
+
+    // Player angular movement
+    const left = keys["a"] || keys["arrowleft"];
+    const right = keys["d"] || keys["arrowright"];
+    if (left || right) {
+      pointerActive = false;
+      const dir = (right ? 1 : 0) - (left ? 1 : 0);
+      player.angVel = dir * 3.15;
+      player.angle += player.angVel * dt;
+    } else if (pointerActive && pointerAngle !== null) {
+      const diff = angleDiff(pointerAngle, player.angle);
+      player.angle += diff * Math.min(1, dt * 14);
+    }
+
+    // Smooth radial snap to ring
+    const targetR = RING_FRACS[player.ring] * boardRadius;
+    player.radius += (targetR - player.radius) * Math.min(1, dt * 16);
+
+    const px = cx + Math.cos(player.angle) * player.radius;
+    const py = cy + Math.sin(player.angle) * player.radius;
+
+    player.trail.push({ x: px, y: py, life: 0.25 });
+    for (let i = player.trail.length - 1; i >= 0; i--) {
+      player.trail[i].life -= dt;
+      if (player.trail[i].life <= 0) player.trail.splice(i, 1);
+    }
+
+    // Spawning
+    grainSpawnTimer -= dt;
+    if (grainSpawnTimer <= 0 && grains.length < 7) {
+      spawnGrain();
+      grainSpawnTimer = Math.max(0.85, 1.85 - cycle * 0.12);
+    }
+
+    enemySpawnTimer -= dt;
+    if (enemySpawnTimer <= 0) {
+      spawnEnemy();
+      enemySpawnTimer = Math.max(0.75, 2.2 - cycle * 0.18);
+    }
+
+    // Update grains & player pickup collision
+    for (let i = grains.length - 1; i >= 0; i--) {
+      const g = grains[i];
+      g.angle += g.angVel * dt;
+      g.pulse += dt * 4;
+      g.life -= dt;
+      const gr = RING_FRACS[g.ring] * boardRadius;
+      const gx = cx + Math.cos(g.angle) * gr;
+      const gy = cy + Math.sin(g.angle) * gr;
+      if (Math.hypot(gx - px, gy - py) < 28) {
+        harvestGrain(i);
+        continue;
+      }
+      if (g.life <= 0) grains.splice(i, 1);
+    }
+
+    // Update enemies
+    const coreRadius = boardRadius * 0.16;
+    for (let i = enemies.length - 1; i >= 0; i--) {
+      const en = enemies[i];
+      en.r -= en.speed * dt;
+      en.angle += en.swirl * dt;
+      en.wobble += dt * 6;
+      const ex = cx + Math.cos(en.angle) * en.r;
+      const ey = cy + Math.sin(en.angle) * en.r;
+
+      // Player body can intercept enemies directly
+      if (Math.hypot(ex - px, ey - py) < 27) {
+        shatterEnemy(i, false);
+        continue;
+      }
+
+      if (en.r <= coreRadius) {
+        enemies.splice(i, 1);
+        damageCore(cx + Math.cos(en.angle) * coreRadius, cy + Math.sin(en.angle) * coreRadius);
+      }
+    }
+
+    // Update beams
+    for (let i = beams.length - 1; i >= 0; i--) {
+      beams[i].life -= dt;
+      if (beams[i].life <= 0) beams.splice(i, 1);
+    }
+
+    // Update shockwaves
+    for (let i = shockwaves.length - 1; i >= 0; i--) {
+      const s = shockwaves[i];
+      s.life -= dt;
+      const p = 1 - Math.max(0, s.life / s.maxLife);
+      s.r = s.maxR * (0.15 + 0.85 * p);
+      if (s.life <= 0) shockwaves.splice(i, 1);
+    }
+
+    // Update particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= 0.94;
+      p.vy *= 0.94;
+      p.life -= dt;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+
+    // Update floaters
+    for (let i = floaters.length - 1; i >= 0; i--) {
+      const f = floaters[i];
+      f.y -= 34 * dt;
+      f.life -= dt;
+      if (f.life <= 0) floaters.splice(i, 1);
+    }
+  }
+
+  // ---------- Render ----------
+  function render() {
+    const season = SEASONS[(cycle - 1) % SEASONS.length];
+
+    ctx.save();
+    if (shakeTime > 0) {
+      const s = shakeMag * (shakeTime / 0.35);
+      ctx.translate((Math.random() - 0.5) * s, (Math.random() - 0.5) * s);
+    }
+
+    // Deep sunlit granary backdrop
+    const bgGrad = ctx.createRadialGradient(cx, cy, boardRadius * 0.08, cx, cy, Math.max(W, H) * 0.72);
+    bgGrad.addColorStop(0, "#33220f");
+    bgGrad.addColorStop(0.55, season.bg);
+    bgGrad.addColorStop(1, "#0b0805");
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(-20, -20, W + 40, H + 40);
+
+    // Ambient warm dust motes
+    for (const m of motes) {
+      ctx.fillStyle = `rgba(246, 213, 122, ${m.a})`;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Outer celestial halo
+    const halo = ctx.createRadialGradient(cx, cy, boardRadius * 0.75, cx, cy, boardRadius * 1.15);
+    halo.addColorStop(0, season.glow);
+    halo.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(cx, cy, boardRadius * 1.15, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Radial astrolabe meridian spokes
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.strokeStyle = "rgba(217, 164, 65, 0.1)";
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 12; i++) {
+      const a = (i * Math.PI) / 6;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * boardRadius * 0.18, Math.sin(a) * boardRadius * 0.18);
+      ctx.lineTo(Math.cos(a) * boardRadius * 0.96, Math.sin(a) * boardRadius * 0.96);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Outer engraved zodiac dial
+    drawZodiacDial(boardRadius * 0.94, ringAngles[2] * 0.45, season.ring);
+
+    // Three concentric astrolabe rings
+    RING_FRACS.forEach((frac, i) => {
+      const r = frac * boardRadius;
+      const isPlayerRing = state === "playing" && player.ring === i;
+      drawAstrolabeRing(r, ringAngles[i], isPlayerRing, season.ring);
+    });
+
+    // Central Grand Granary Core
+    drawCore();
+
+    // Solar Pulse beams
+    for (const b of beams) {
+      const t = b.life / b.maxLife;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(b.angle);
+      const grad = ctx.createLinearGradient(b.innerR, 0, b.outerR, 0);
+      grad.addColorStop(0, `rgba(255, 244, 194, ${t * 0.95})`);
+      grad.addColorStop(0.6, `rgba(246, 213, 122, ${t * 0.65})`);
+      grad.addColorStop(1, "rgba(246, 213, 122, 0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(b.innerR, -5 * t);
+      ctx.lineTo(b.outerR, -18 * t);
+      ctx.lineTo(b.outerR, 18 * t);
+      ctx.lineTo(b.innerR, 5 * t);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Shockwaves
+    for (const s of shockwaves) {
+      const t = s.life / s.maxLife;
+      ctx.save();
+      ctx.strokeStyle = s.color;
+      ctx.globalAlpha = t * 0.85;
+      ctx.lineWidth = 4 * t + 1;
+      ctx.beginPath();
+      ctx.arc(cx, cy, s.r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Golden Grain Orbs
+    for (const g of grains) {
+      const r = RING_FRACS[g.ring] * boardRadius;
+      const gx = cx + Math.cos(g.angle) * r;
+      const gy = cy + Math.sin(g.angle) * r;
+      const scale = 1 + Math.sin(g.pulse) * 0.14;
+      const fade = g.life < 2 ? g.life / 2 : 1;
+
+      ctx.save();
+      ctx.globalAlpha = fade;
+      ctx.translate(gx, gy);
+      ctx.rotate(g.angle + Math.PI / 2);
+
+      // Glow
+      const gg = ctx.createRadialGradient(0, 0, 2, 0, 0, g.solar ? 22 : 16);
+      gg.addColorStop(0, g.solar ? "rgba(255,244,180,0.9)" : "rgba(240,189,82,0.75)");
+      gg.addColorStop(1, "rgba(240,189,82,0)");
+      ctx.fillStyle = gg;
+      ctx.beginPath();
+      ctx.arc(0, 0, g.solar ? 22 : 16, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Kernel / sheaf diamond shape
+      ctx.fillStyle = g.solar ? "#fff4c2" : "#f6d57a";
+      ctx.strokeStyle = "#7a5314";
+      ctx.lineWidth = 1.4;
+      ctx.scale(scale, scale);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, g.solar ? 7 : 5.5, g.solar ? 11 : 8.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Blight Enemies
+    for (const en of enemies) {
+      const ex = cx + Math.cos(en.angle) * en.r;
+      const ey = cy + Math.sin(en.angle) * en.r;
+      ctx.save();
+      ctx.translate(ex, ey);
+      ctx.rotate(en.angle + Math.PI);
+
+      // Danger glow
+      const eg = ctx.createRadialGradient(0, 0, 2, 0, 0, 18);
+      eg.addColorStop(0, "rgba(224, 90, 71, 0.7)");
+      eg.addColorStop(1, "rgba(224, 90, 71, 0)");
+      ctx.fillStyle = eg;
+      ctx.beginPath();
+      ctx.arc(0, 0, 18, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (en.type === "crow") {
+        // Shadow crow chevron
+        const wing = Math.sin(en.wobble) * 4;
+        ctx.fillStyle = "#2b1615";
+        ctx.strokeStyle = "#e05a47";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(11, 0);
+        ctx.lineTo(-8, -11 + wing);
+        ctx.lineTo(-4, 0);
+        ctx.lineTo(-8, 11 - wing);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        // Blight scarab diamond
+        ctx.fillStyle = "#331714";
+        ctx.strokeStyle = "#e05a47";
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(10, 0);
+        ctx.lineTo(0, -8);
+        ctx.lineTo(-9, 0);
+        ctx.lineTo(0, 8);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Glowing eye
+        ctx.fillStyle = "#ff856d";
+        ctx.beginPath();
+        ctx.arc(3, 0, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Player trail & Keeper's Brass Lens
+    if (state === "playing" || state === "paused") {
+      for (const tr of player.trail) {
+        const a = tr.life / 0.25;
+        ctx.fillStyle = `rgba(246, 213, 122, ${a * 0.35})`;
+        ctx.beginPath();
+        ctx.arc(tr.x, tr.y, 4 + a * 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      const px = cx + Math.cos(player.angle) * player.radius;
+      const py = cy + Math.sin(player.angle) * player.radius;
+
+      // Subtle radial aiming reticle line
+      ctx.save();
+      ctx.strokeStyle = "rgba(246, 213, 122, 0.28)";
+      ctx.setLineDash([4, 6]);
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(player.angle) * boardRadius * 0.18, cy + Math.sin(player.angle) * boardRadius * 0.18);
+      ctx.lineTo(cx + Math.cos(player.angle) * boardRadius * 0.96, cy + Math.sin(player.angle) * boardRadius * 0.96);
+      ctx.stroke();
+      ctx.restore();
+
+      // Player Lens sprite
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(player.angle);
+      const pg = ctx.createRadialGradient(0, 0, 2, 0, 0, 24);
+      pg.addColorStop(0, "rgba(255, 245, 200, 0.95)");
+      pg.addColorStop(0.5, "rgba(217, 164, 65, 0.45)");
+      pg.addColorStop(1, "rgba(217, 164, 65, 0)");
+      ctx.fillStyle = pg;
+      ctx.beginPath();
+      ctx.arc(0, 0, 24, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = "#fff1c1";
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 12, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = "#f6d57a";
+      ctx.beginPath();
+      ctx.moveTo(16, 0);
+      ctx.lineTo(8, -5);
+      ctx.lineTo(8, 5);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = "#fff8dc";
+      ctx.beginPath();
+      ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Particles
+    for (const p of particles) {
+      const a = Math.max(0, p.life / p.maxLife);
+      ctx.fillStyle = p.color;
+      ctx.globalAlpha = a;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Floating score popups
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (const f of floaters) {
+      const a = Math.max(0, f.life / f.maxLife);
+      ctx.globalAlpha = a;
+      ctx.font = "700 14px system-ui, -apple-system, sans-serif";
+      ctx.fillStyle = f.color;
+      ctx.fillText(f.text, f.x, f.y);
+    }
+    ctx.globalAlpha = 1;
+
+    // Screen flash
+    if (flashAlpha > 0) {
+      ctx.fillStyle = `rgba(255, 232, 165, ${flashAlpha})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    ctx.restore();
+  }
+
+  function drawZodiacDial(r, rot, color) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rot);
+    ctx.strokeStyle = "rgba(217, 164, 65, 0.35)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = color;
+    ctx.globalAlpha = 0.45;
+    ctx.font = `${Math.max(11, Math.floor(boardRadius * 0.05))}px Georgia, serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (let i = 0; i < 12; i++) {
+      const a = (i * Math.PI) / 6;
+      const gx = Math.cos(a) * (r + 16);
+      const gy = Math.sin(a) * (r + 16);
+      ctx.fillText(ZODIAC_GLYPHS[i], gx, gy);
+    }
+    ctx.restore();
+  }
+
+  function drawAstrolabeRing(r, rot, active, color) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rot);
+
+    ctx.strokeStyle = active ? "#f6d57a" : color;
+    ctx.globalAlpha = active ? 0.95 : 0.42;
+    ctx.lineWidth = active ? 3.2 : 1.8;
+    if (active) {
+      ctx.shadowColor = "rgba(246, 213, 122, 0.7)";
+      ctx.shadowBlur = 12;
+    }
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    // Vernier degree ticks
+    const ticks = 36;
+    ctx.lineWidth = 1;
+    for (let i = 0; i < ticks; i++) {
+      const a = (i * Math.PI * 2) / ticks;
+      const major = i % 3 === 0;
+      const inner = r - (major ? 7 : 3.5);
+      const outer = r + (major ? 7 : 3.5);
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * inner, Math.sin(a) * inner);
+      ctx.lineTo(Math.cos(a) * outer, Math.sin(a) * outer);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawCore() {
+    const r = boardRadius * 0.145;
+    ctx.save();
+    ctx.translate(cx, cy);
+
+    const cg = ctx.createRadialGradient(0, 0, r * 0.1, 0, 0, r * 1.45);
+    cg.addColorStop(0, "#fff2c2");
+    cg.addColorStop(0.55, "#d9a441");
+    cg.addColorStop(0.8, "rgba(122, 83, 20, 0.5)");
+    cg.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = cg;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.45, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Silo ring
+    ctx.fillStyle = "#261a0c";
+    ctx.strokeStyle = "#f6d57a";
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner compass star
+    ctx.rotate(ringAngles[0] * 0.8);
+    ctx.fillStyle = "#f6d57a";
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      const rad = i % 2 === 0 ? r * 0.65 : r * 0.24;
+      const x = Math.cos(a) * rad;
+      const y = Math.sin(a) * rad;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // ---------- Main Loop ----------
+  let last = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();

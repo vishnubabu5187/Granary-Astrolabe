@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Granary Astrolabe</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="gameCanvas" aria-label="Granary Astrolabe 2D Arcade Game"></canvas>
+
+    <!-- HUD -->
+    <div id="hud" class="hud hidden">
+      <div class="hud-left">
+        <div class="hud-stat">
+          <span class="label">HARVEST</span>
+          <span id="scoreVal" class="value">0</span>
+        </div>
+        <div class="hud-stat">
+          <span class="label">BEST</span>
+          <span id="bestVal" class="value dim">0</span>
+        </div>
+        <div class="hud-combo" id="comboBadge">
+          <span id="comboVal">×1</span>
+        </div>
+      </div>
+
+      <div class="hud-center">
+        <div id="seasonLabel" class="season-pill">CYCLE I · SPRING</div>
+        <div class="silo-pips" id="siloPips" aria-label="Granary Integrity"></div>
+      </div>
+
+      <div class="hud-right">
+        <div class="gauge-wrap">
+          <span class="label">EQUINOX</span>
+          <div class="gauge-bar">
+            <div id="equinoxFill" class="gauge-fill"></div>
+          </div>
+          <span id="equinoxReady" class="ready-hint hidden">[SHIFT / E]</span>
+        </div>
+        <button id="muteBtn" class="icon-btn" title="Toggle Audio (M)" aria-label="Toggle Audio">♪</button>
+        <button id="pauseBtn" class="icon-btn" title="Pause (P)" aria-label="Pause Game">❚❚</button>
+      </div>
+    </div>
+
+    <!-- Title Overlay -->
+    <div id="titleOverlay" class="overlay">
+      <div class="panel title-panel">
+        <div class="crest">✦ ◯ ✦</div>
+        <h1 class="game-title">GRANARY<br /><span>ASTROLABE</span></h1>
+        <p class="subtitle">Align the brass rings. Harvest the solar grain. Repel the blight.</p>
+
+        <div class="controls-grid">
+          <div class="ctrl"><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd><span>Orbit Ring</span></div>
+          <div class="ctrl"><kbd>W</kbd><kbd>S</kbd> / <kbd>↑</kbd><kbd>↓</kbd><span>Shift Ring</span></div>
+          <div class="ctrl"><kbd>SPACE</kbd> / <kbd>CLICK</kbd><span>Solar Pulse</span></div>
+          <div class="ctrl"><kbd>SHIFT</kbd> / <kbd>E</kbd><span>Equinox Blast</span></div>
+        </div>
+
+        <button id="playBtn" class="primary-btn">PLAY</button>
+        <div class="title-best">BEST HARVEST: <span id="titleBest">0</span></div>
+      </div>
+    </div>
+
+    <!-- Pause Overlay -->
+    <div id="pauseOverlay" class="overlay hidden">
+      <div class="panel small-panel">
+        <h2 class="overlay-heading">PAUSED</h2>
+        <p class="subtitle">The celestial rings stand still.</p>
+        <div class="btn-row">
+          <button id="resumeBtn" class="primary-btn">RESUME</button>
+          <button id="restartPauseBtn" class="secondary-btn">RESTART</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Game Over Overlay -->
+    <div id="gameOverOverlay" class="overlay hidden">
+      <div class="panel small-panel">
+        <div class="crest dim">✧ ◯ ✧</div>
+        <h2 class="overlay-heading">HARVEST LOST</h2>
+        <div class="final-stats">
+          <div class="final-stat">
+            <span class="label">SCORE</span>
+            <span id="finalScore" class="value">0</span>
+          </div>
+          <div class="final-stat">
+            <span class="label">BEST</span>
+            <span id="finalBest" class="value gold">0</span>
+          </div>
+          <div class="final-stat">
+            <span class="label">CYCLE</span>
+            <span id="finalCycle" class="value">1</span>
+          </div>
+        </div>
+        <button id="retryBtn" class="primary-btn">PLAY AGAIN</button>
+        <p class="tiny-hint">Press Enter or Space to retry</p>
+      </div>
+    </div>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
