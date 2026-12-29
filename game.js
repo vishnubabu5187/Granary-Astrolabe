@@ -1291,6 +1291,62 @@
     ctx.fillRect(W * 0.69 - sW * 0.5, bridgeY + 12, W * 0.24, 14);
     ctx.strokeRect(W * 0.69 - sW * 0.5, bridgeY + 12, W * 0.24, 14);
 
+    // Terraced grain elevator chutes with animated flowing golden grain
+    const drawTerraceChute = (x1, y1, x2, y2, count) => {
+      ctx.save();
+      ctx.strokeStyle = "rgba(217, 164, 65, 0.28)";
+      ctx.lineWidth = 7;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+
+      ctx.strokeStyle = "#1a120b";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+
+      // Animated grain flow along chute
+      for (let i = 0; i < count; i++) {
+        const t = ((elapsed * 0.38) + i / count) % 1;
+        const gx = x1 + (x2 - x1) * t;
+        const gy = y1 + (y2 - y1) * t;
+        ctx.fillStyle = i % 3 === 0 ? "#fff0b3" : "#e8b44c";
+        ctx.beginPath();
+        ctx.arc(gx, gy, 1.9, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    };
+
+    // Stepped terrace platforms flanking the silos
+    ctx.fillStyle = "#1b130c";
+    ctx.strokeStyle = "rgba(217, 164, 65, 0.2)";
+    ctx.lineWidth = 1.2;
+    const leftBase = W * 0.07 + sW * 2.1;
+    const rightBase = W * 0.93 - sW * 2.1;
+    ctx.fillRect(leftBase - 8, deckY - H * 0.22, 46, H * 0.22);
+    ctx.strokeRect(leftBase - 8, deckY - H * 0.22, 46, H * 0.22);
+    ctx.fillRect(leftBase + 38, deckY - H * 0.13, 46, H * 0.13);
+    ctx.strokeRect(leftBase + 38, deckY - H * 0.13, 46, H * 0.13);
+
+    ctx.fillRect(rightBase - 38, deckY - H * 0.22, 46, H * 0.22);
+    ctx.strokeRect(rightBase - 38, deckY - H * 0.22, 46, H * 0.22);
+    ctx.fillRect(rightBase - 84, deckY - H * 0.13, 46, H * 0.13);
+    ctx.strokeRect(rightBase - 84, deckY - H * 0.13, 46, H * 0.13);
+
+    // Animated grain chutes flowing down the terraces
+    drawTerraceChute(W * 0.07 + sW * 1.45, bridgeY + 7, leftBase + 16, deckY - H * 0.22, 8);
+    drawTerraceChute(leftBase + 16, deckY - H * 0.2, leftBase + 62, deckY - H * 0.13, 6);
+    drawTerraceChute(leftBase + 62, deckY - H * 0.11, leftBase + 104, deckY - 6, 5);
+
+    drawTerraceChute(W * 0.93 - sW * 1.45, bridgeY + 19, rightBase - 16, deckY - H * 0.22, 8);
+    drawTerraceChute(rightBase - 16, deckY - H * 0.2, rightBase - 62, deckY - H * 0.13, 6);
+    drawTerraceChute(rightBase - 62, deckY - H * 0.11, rightBase - 104, deckY - 6, 5);
+
     // Warm elevator tower windows & aviation beacons
     const winPairs = [
       [W * 0.07 + sW * 1.45, deckY - H * 0.37],
