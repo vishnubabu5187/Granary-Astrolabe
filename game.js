@@ -36,6 +36,8 @@
   const AudioFX = {
     ctx: null,
     muted: false,
+    musicTimer: null,
+    step: 0,
     init() {
       if (!this.ctx) {
         const AC = window.AudioContext || window.webkitAudioContext;
@@ -43,6 +45,31 @@
       }
       if (this.ctx && this.ctx.state === "suspended") {
         this.ctx.resume().catch(() => { });
+      }
+    },
+    startMusic() {
+      if (this.musicTimer) return;
+      const chords = [
+        [220.0, 261.63, 329.63, 392.0],  // Am7
+        [174.61, 220.0, 261.63, 329.63], // Fmaj7
+        [196.0, 246.94, 293.66, 392.0],  // G6
+        [164.81, 207.65, 246.94, 329.63] // E7-ish twilight
+      ];
+      this.musicTimer = setInterval(() => {
+        if (this.muted || !this.ctx || state !== "playing") return;
+        const chord = chords[Math.floor(this.step / 4) % chords.length];
+        const note = chord[this.step % 4];
+        this.tone(note, 0.58, "sine", 0.022);
+        if (this.step % 4 === 0) {
+          this.tone(chord[0] * 0.5, 1.35, "triangle", 0.028);
+        }
+        this.step++;
+      }, 420);
+    },
+    stopMusic() {
+      if (this.musicTimer) {
+        clearInterval(this.musicTimer);
+        this.musicTimer = null;
       }
     },
     tone(freq, dur, type = "sine", vol = 0.09, slideTo = null) {
@@ -417,10 +444,12 @@
     hud.classList.remove("hidden");
     renderSiloPips();
     updateHUD();
+    AudioFX.startMusic();
   }
 
   function endGame() {
     state = "gameover";
+    AudioFX.stopMusic();
     if (score > bestScore) {
       bestScore = score;
       localStorage.setItem(STORAGE_KEY, String(bestScore));
