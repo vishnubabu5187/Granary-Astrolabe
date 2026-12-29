@@ -124,6 +124,9 @@
     radius: 0,
     angle: -Math.PI / 2,
     angVel: 0,
+    animPhase: 0,
+    lean: 0,
+    pulseFlash: 0,
     trail: []
   };
 
@@ -413,6 +416,7 @@
     AudioFX.pulse();
 
     const angle = player.angle;
+    player.pulseFlash = 1;
     const innerR = boardRadius * 0.14;
     const outerR = boardRadius * 1.05;
     beams.push({ angle, life: 0.22, maxLife: 0.22, innerR, outerR });
@@ -656,18 +660,30 @@
       }
     }
 
-    // Player angular movement
+    // Player smooth angular movement with acceleration & damping
     const left = keys["a"] || keys["arrowleft"];
     const right = keys["d"] || keys["arrowright"];
+    let targetVel = 0;
     if (left || right) {
       pointerActive = false;
       const dir = (right ? 1 : 0) - (left ? 1 : 0);
-      player.angVel = dir * 3.15;
+      targetVel = dir * 3.35;
+      player.angVel += (targetVel - player.angVel) * Math.min(1, dt * 11);
       player.angle += player.angVel * dt;
     } else if (pointerActive && pointerAngle !== null) {
       const diff = angleDiff(pointerAngle, player.angle);
-      player.angle += diff * Math.min(1, dt * 14);
+      targetVel = Math.max(-4.5, Math.min(4.5, diff * 10));
+      player.angVel += (targetVel - player.angVel) * Math.min(1, dt * 12);
+      player.angle += player.angVel * dt;
+    } else {
+      player.angVel *= Math.pow(0.06, dt);
+      player.angle += player.angVel * dt;
     }
+
+    player.animPhase += dt * (4.5 + Math.abs(player.angVel) * 2.8);
+    const targetLean = Math.max(-0.42, Math.min(0.42, player.angVel * 0.11));
+    player.lean += (targetLean - player.lean) * Math.min(1, dt * 10);
+    if (player.pulseFlash > 0) player.pulseFlash = Math.max(0, player.pulseFlash - dt * 5);
 
     // Smooth radial snap to ring
     const targetR = RING_FRACS[player.ring] * boardRadius;
@@ -970,38 +986,8 @@
       ctx.stroke();
       ctx.restore();
 
-      // Player Lens sprite
-      ctx.save();
-      ctx.translate(px, py);
-      ctx.rotate(player.angle);
-      const pg = ctx.createRadialGradient(0, 0, 2, 0, 0, 24);
-      pg.addColorStop(0, "rgba(255, 245, 200, 0.95)");
-      pg.addColorStop(0.5, "rgba(217, 164, 65, 0.45)");
-      pg.addColorStop(1, "rgba(217, 164, 65, 0)");
-      ctx.fillStyle = pg;
-      ctx.beginPath();
-      ctx.arc(0, 0, 24, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = "#fff1c1";
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.arc(0, 0, 12, 0, Math.PI * 2);
-      ctx.stroke();
-
-      ctx.fillStyle = "#f6d57a";
-      ctx.beginPath();
-      ctx.moveTo(16, 0);
-      ctx.lineTo(8, -5);
-      ctx.lineTo(8, 5);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.fillStyle = "#fff8dc";
-      ctx.beginPath();
-      ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+      // Animated Astrolabe Keeper character
+      drawPlayerCharacter(px, py);
     }
 
     // Particles
@@ -1032,6 +1018,74 @@
       ctx.fillStyle = `rgba(255, 232, 165, ${flashAlpha})`;
       ctx.fillRect(0, 0, W, H);
     }
+
+    ctx.restore();
+  }
+
+  function drawPlayerCharacter(px, py) {
+    const bob = Math.sin(player.animPhase) * 2.2;
+    const flutter = Math.sin(player.animPhase * 1.6) * (2.5 + Math.abs(player.angVel) * 1.4);
+    const glowR = 26 + player.pulseFlash * 16;
+
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(player.angle + player.lean);
+    ctx.translate(bob * 0.4, 0);
+
+    // Warm halo aura
+    const aura = ctx.createRadialGradient(0, 0, 3, 0, 0, glowR);
+    aura.addColorStop(0, `rgba(255, 245, 200, ${0.75 + player.pulseFlash * 0.25})`);
+    aura.addColorStop(0.5, "rgba(217, 164, 65, 0.32)");
+    aura.addColorStop(1, "rgba(217, 164, 65, 0)");
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(0, 0, glowR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Flowing amber cloak/scarf behind the keeper
+    ctx.fillStyle = "#c9852f";
+    ctx.strokeStyle = "#f6d57a";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-4, -7);
+    ctx.quadraticCurveTo(-18, -9 + flutter * 0.6, -24, flutter);
+    ctx.quadraticCurveTo(-16, 4 + flutter * 0.4, -22, 9 + flutter * 0.7);
+    ctx.quadraticCurveTo(-12, 9, -4, 7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Body / brass mantle
+    ctx.fillStyle = "#2b1d0f";
+    ctx.strokeStyle = "#f6d57a";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 10.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Keeper hood & visor pointing outward
+    ctx.fillStyle = "#e8bc5e";
+    ctx.beginPath();
+    ctx.moveTo(13, 0);
+    ctx.lineTo(3, -7);
+    ctx.lineTo(5, 0);
+    ctx.lineTo(3, 7);
+    ctx.closePath();
+    ctx.fill();
+
+    // Starlight lantern held at front tip
+    const lanternR = 4.5 + player.pulseFlash * 3.5;
+    ctx.fillStyle = "#fff8dc";
+    ctx.beginPath();
+    ctx.arc(13, 0, lanternR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Visor core eye
+    ctx.fillStyle = "#fff2c2";
+    ctx.beginPath();
+    ctx.arc(1.5, 0, 3.2, 0, Math.PI * 2);
+    ctx.fill();
 
     ctx.restore();
   }
