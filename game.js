@@ -144,6 +144,8 @@
   let bearingTimer = 2.0;
   const STAR_NAMES = ["POLARIS", "VEGA", "SIRIUS", "ALTAIR", "SPICA", "ARCTURUS", "DENEB", "CAPELLA"];
   const chuteFill = { left: 0, right: 0 };
+  let augerClog = 0; // 0..100
+  let augerAngle = 0;
 
   let ringAngles = [0, 0.8, 1.7];
   let grainSpawnTimer = 0;
@@ -182,6 +184,7 @@
     if (k === "s" || k === "arrowdown") { if (!e.repeat) shiftRing(-1); }
     if (k === " ") firePulse();
     if (k === "shift" || k === "e") { if (!e.repeat) triggerEquinox(); }
+    if (k === "f") { if (!e.repeat) clearAugerClog(); }
   });
 
   window.addEventListener("keyup", (e) => {
@@ -382,6 +385,7 @@
     bearingTimer = 1.8;
     chuteFill.left = 0;
     chuteFill.right = 0;
+    augerClog = 0;
 
     // Seed initial golden grains so the player has immediate targets
     for (let i = 0; i < 4; i++) {
@@ -475,6 +479,17 @@
       maxLife: 16,
       hold: 0
     };
+  }
+
+  function clearAugerClog() {
+    if (augerClog < 20) return;
+    const bonus = augerClog >= 60 ? 120 * combo : 40 * combo;
+    augerClog = 0;
+    score += bonus;
+    AudioFX.shift();
+    spawnBurst(W * 0.5, H * 0.87 - 10, "#f6d57a", 12, 110);
+    addFloater(W * 0.5, H * 0.87 - 36, `AUGER CLEARED +${bonus}`, "#fff4c2");
+    updateHUD();
   }
 
   function completeBearingStar() {
@@ -871,6 +886,15 @@
         bearingStar = null;
         bearingTimer = 3.5;
       }
+    }
+
+    // Auger hopper gradual clogging challenge
+    augerAngle += dt * (5.5 * (1 - augerClog / 130));
+    augerClog = Math.min(100, augerClog + dt * (2.6 + cycle * 0.45));
+    if (augerClog >= 100) {
+      augerClog = 0;
+      damageCore(W * 0.5, H * 0.87 - 8);
+      addFloater(W * 0.5, H * 0.87 - 38, "AUGER JAMMED!", "#ff856d");
     }
   }
 
@@ -1516,6 +1540,57 @@
     ctx.beginPath();
     ctx.arc(nx, by + 3, 4.5, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
+
+    // 8. Auger Hopper with spinning screw & clogging warning indicator
+    const hx = W * 0.5;
+    const hy = deckY - 6;
+    const isClogWarn = augerClog >= 60;
+    const warnPulse = isClogWarn ? 0.55 + 0.45 * Math.sin(elapsed * 12) : 1;
+
+    ctx.save();
+    // Hopper funnel housing
+    ctx.fillStyle = isClogWarn ? `rgba(74, 24, 18, ${0.85})` : "#261b10";
+    ctx.strokeStyle = isClogWarn ? `rgba(224, 90, 71, ${warnPulse})` : "rgba(217, 164, 65, 0.55)";
+    ctx.lineWidth = isClogWarn ? 2.2 : 1.5;
+    ctx.beginPath();
+    ctx.moveTo(hx - 24, hy - 14);
+    ctx.lineTo(hx + 24, hy - 14);
+    ctx.lineTo(hx + 16, hy + 6);
+    ctx.lineTo(hx - 16, hy + 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Animated rotating auger spiral blades inside the hopper
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(hx - 18, hy - 12, 36, 16);
+    ctx.clip();
+    ctx.strokeStyle = isClogWarn ? "#ff856d" : "#f6d57a";
+    ctx.lineWidth = 2.4;
+    const offset = (augerAngle * 5) % 10;
+    for (let sx = hx - 26 + offset; sx < hx + 26; sx += 10) {
+      ctx.beginPath();
+      ctx.moveTo(sx, hy - 12);
+      ctx.lineTo(sx + 6, hy + 4);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Mini clog progress bar under hopper
+    ctx.fillStyle = "rgba(0,0,0,0.6)";
+    ctx.fillRect(hx - 22, hy + 8, 44, 4);
+    ctx.fillStyle = isClogWarn ? "#e05a47" : augerClog >= 35 ? "#f0bd52" : "#8ef0b2";
+    ctx.fillRect(hx - 21, hy + 9, Math.max(0, 42 * (augerClog / 100)), 2);
+
+    // Warning badge when clogging gets critical
+    if (isClogWarn) {
+      ctx.font = "700 10px system-ui, -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = `rgba(255, 133, 109, ${warnPulse})`;
+      ctx.fillText("▲ AUGER CLOG [F]", hx, hy - 22);
+    }
     ctx.restore();
   }
 
