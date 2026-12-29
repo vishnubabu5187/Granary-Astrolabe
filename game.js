@@ -178,6 +178,7 @@
   let augerClog = 0; // 0..100
   let augerAngle = 0;
   let tutorialDone = false;
+  let hudTimerAcc = 0;
 
   let ringAngles = [0, 0.8, 1.7];
   let grainSpawnTimer = 0;
@@ -464,7 +465,7 @@
     titleBest.textContent = bestScore.toLocaleString();
     finalScore.textContent = score.toLocaleString();
     finalBest.textContent = bestScore.toLocaleString();
-    finalCycle.textContent = String(cycle);
+    finalCycle.textContent = String(Math.min(3, cycle));
     hud.classList.add("hidden");
     gameOverOverlay.classList.remove("hidden");
   }
@@ -785,7 +786,11 @@
     if (state !== "playing") return;
 
     elapsed += dt;
-    updateHUD();
+    hudTimerAcc += dt;
+    if (hudTimerAcc >= 0.25) {
+      hudTimerAcc = 0;
+      updateHUD();
+    }
     const newCycle = 1 + Math.floor(elapsed / 26);
     if (newCycle > cycle) {
       cycle = newCycle;
