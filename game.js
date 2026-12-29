@@ -174,14 +174,18 @@
 
     if (state !== "playing") return;
 
-    if (k === "w" || k === "arrowup") shiftRing(1);
-    if (k === "s" || k === "arrowdown") shiftRing(-1);
+    if (k === "w" || k === "arrowup") { if (!e.repeat) shiftRing(1); }
+    if (k === "s" || k === "arrowdown") { if (!e.repeat) shiftRing(-1); }
     if (k === " ") firePulse();
-    if (k === "shift" || k === "e") triggerEquinox();
+    if (k === "shift" || k === "e") { if (!e.repeat) triggerEquinox(); }
   });
 
   window.addEventListener("keyup", (e) => {
     keys[e.key.toLowerCase()] = false;
+  });
+
+  window.addEventListener("blur", () => {
+    for (const k in keys) keys[k] = false;
   });
 
   canvas.addEventListener("pointermove", (e) => {
